@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pogoda</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <h1>Pogoda</h1>
+
+    <form id="search-form" class="search">
+      <input id="city-input" type="text" placeholder="Wpisz miasto, np. Warszawa" autocomplete="off" required>
+      <button type="submit">Szukaj</button>
+    </form>
+
+    <p id="status" class="status" role="status"></p>
+
+    <section id="current" class="current" hidden>
+      <h2 id="place"></h2>
+      <div class="current-main">
+        <span id="icon" class="icon"></span>
+        <span id="temp" class="temp"></span>
+      </div>
+      <p id="description" class="description"></p>
+      <dl class="details">
+        <div><dt>Odczuwalna</dt><dd id="feels"></dd></div>
+        <div><dt>Wilgotność</dt><dd id="humidity"></dd></div>
+        <div><dt>Wiatr</dt><dd id="wind"></dd></div>
+      </dl>
+    </section>
+
+    <section id="forecast" class="forecast" hidden>
+      <h3>Prognoza na 7 dni</h3>
+      <ul id="days"></ul>
+    </section>
+
+    <footer>Dane: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

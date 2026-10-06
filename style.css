@@ -1,0 +1,165 @@
+:root {
+  --bg: #eef3f9;
+  --card: #ffffff;
+  --text: #1c2733;
+  --muted: #6b7a8c;
+  --accent: #2563eb;
+  --border: #dbe3ee;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1722;
+    --card: #1a2433;
+    --text: #e8eef6;
+    --muted: #93a2b5;
+    --accent: #60a5fa;
+    --border: #2a374a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 32px 16px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.app {
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+h1 {
+  margin: 0 0 16px;
+}
+
+.search {
+  display: flex;
+  gap: 8px;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px;
+  font-size: 16px;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.search button {
+  padding: 12px 18px;
+  font-size: 16px;
+  color: #fff;
+  background: var(--accent);
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.status {
+  min-height: 1.4em;
+  margin: 12px 0;
+  color: var(--muted);
+}
+
+.status.error {
+  color: #dc2626;
+}
+
+.current,
+.forecast {
+  padding: 20px;
+  margin-bottom: 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.current h2,
+.forecast h3 {
+  margin: 0 0 12px;
+}
+
+.current-main {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.icon {
+  font-size: 56px;
+}
+
+.temp {
+  font-size: 56px;
+  font-weight: 600;
+}
+
+.description {
+  margin: 4px 0 16px;
+  color: var(--muted);
+}
+
+.details {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0;
+}
+
+.details dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.details dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+
+#days {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#days li {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+#days li:first-child {
+  border-top: none;
+}
+
+.day-rain {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.day-min {
+  color: var(--muted);
+}
+
+footer {
+  font-size: 13px;
+  text-align: center;
+  color: var(--muted);
+}
+
+footer a {
+  color: var(--accent);
+}

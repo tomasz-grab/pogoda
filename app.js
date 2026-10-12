@@ -248,30 +248,35 @@ function setNormal(range, compare = "–", note = "") {
   normalNoteEl.textContent = note;
 }
 
-// The server computes the average daily low and high for this date over 1991–2020 (first request per place takes a moment)
+// The server works out the normal temperature for this date and this hour of the day over 1991–2020
+// (first request per place takes a moment). "Now" is the place's own local time, from the weather data.
 async function loadNormal(city, weather) {
   normalCity = city;
   setNormal("calculating…");
 
   const [, month, day] = weather.current.time.slice(0, 10).split("-").map(Number);
-  const temp = Math.round(weather.current.temperature_2m);
+  const [hours, minutes] = weather.current.time.slice(11, 16).split(":").map(Number);
   try {
-    const params = new URLSearchParams({ lat: city.latitude, lon: city.longitude, month, day });
+    const params = new URLSearchParams({ lat: city.latitude, lon: city.longitude, month, day, hour: hours + minutes / 60 });
     const response = await fetch(`api/normal?${params}`);
     if (!response.ok) throw new Error();
     const normal = await response.json();
     if (city !== normalCity) return;
 
-    const low = Math.round(normal.low);
-    const high = Math.round(normal.high);
-    let compare = "within the normal range";
-    if (temp > high) compare = `${temp - high}°C above the usual high`;
-    else if (temp < low) compare = `${low - temp}°C below the usual low`;
+    // The temperature right now against the usual range for this hour (5 a.m. is compared with a normal 5 a.m.),
+    // counted from the nearest edge of the range: inside the range it is normal, outside it is X degrees off.
+    // The numbers are rounded the same way they are displayed, so the sums can be checked by eye.
+    const temp = Math.round(weather.current.temperature_2m);
+    const low = Math.round(normal.mean - normal.std);
+    const high = Math.round(normal.mean + normal.std);
+    let compare = "normal for this hour";
+    if (temp > high) compare = `${temp - high}°C warmer than normal`;
+    else if (temp < low) compare = `${low - temp}°C colder than normal`;
 
     setNormal(
-      `${low}°C to ${high}°C`,
+      `${Math.round(normal.mean)}°C (usually ${low}°C to ${high}°C)`,
       compare,
-      `Normal range: the average daily low to high around this date (±7 days), ${normal.firstYear}–${normal.lastYear}.`,
+      `Normal: the average temperature at this hour of the day around this date (±7 days), ${normal.firstYear}–${normal.lastYear}. “Usually” is the range most years fall in; “Compared to normal” counts from the nearest edge of that range.`,
     );
   } catch {
     if (city === normalCity) setNormal("unavailable");
@@ -354,6 +359,65 @@ async function updatePlanes(city) {
   planesTimer = setTimeout(() => updatePlanes(city), PLANES_REFRESH_MS);
 }
 
+// ── Hot / cold right now ──────────────────────────────────────────────────────
+
+const extremesStatusEl = document.getElementById("extremes-status");
+const extremesListEl = document.getElementById("extremes-list");
+const EXTREMES_POLL_MS = 8000;
+
+function formatAnomaly(anomaly) {
+  return `${Math.abs(anomaly)}°C ${anomaly > 0 ? "warmer" : "colder"}`;
+}
+
+function renderExtremes(cities) {
+  extremesListEl.replaceChildren(
+    ...cities.map((city) => {
+      const button = document.createElement("button");
+      button.type = "button";
+
+      const name = document.createElement("span");
+      name.textContent = `${city.name}, ${city.country}`;
+      const value = document.createElement("span");
+      value.textContent = formatAnomaly(city.anomaly);
+      button.append(name, value);
+      button.title = `Right now ${city.now}°C, usually ${city.low}°C to ${city.high}°C at this hour`;
+
+      button.addEventListener("click", () => {
+        const { name: cityName, country, latitude, longitude } = city;
+        openCity({ name: cityName, country, latitude, longitude });
+      });
+
+      const item = document.createElement("li");
+      item.append(button);
+      return item;
+    }),
+  );
+}
+
+// The server computes the lists in the background the first time (a few minutes), so we poll until they are ready
+async function loadExtremes() {
+  try {
+    const response = await fetch("api/anomalies");
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+
+    if (data.status === "ready") {
+      extremesStatusEl.textContent = "";
+      renderExtremes(data.unusual);
+      extremesListEl.hidden = false;
+    } else if (data.status === "computing") {
+      extremesStatusEl.textContent = `Working out what is normal for each city… ${data.done}/${data.total} (a few minutes, only now and then)`;
+      setTimeout(loadExtremes, EXTREMES_POLL_MS);
+    } else {
+      throw new Error();
+    }
+  } catch {
+    extremesStatusEl.textContent = location.protocol === "file:"
+      ? "This list needs the server: run “node server.js” and open http://localhost:3000"
+      : "The hot and cold list is unavailable right now.";
+  }
+}
+
 // ── Intro ─────────────────────────────────────────────────────────────────────
 
 // Every letter and the comma of the title fire a "letter-hover" event on the document when the pointer enters them.
@@ -400,3 +464,4 @@ startButton.addEventListener("click", () => {
 
 buildTitle();
 initMap();
+loadExtremes();

@@ -6,7 +6,7 @@
   <title>Now, Warming</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;700&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -32,6 +32,14 @@
 
       <p class="hint">Or click anywhere on the map</p>
       <div id="map" class="map"></div>
+
+      <!-- Where it is unusually hot or cold right now (filled in by app.js) -->
+      <section id="extremes" class="extremes">
+        <p class="hint">Or pick a place with unusual weather right now</p>
+        <p id="extremes-status" class="status"></p>
+        <ul id="extremes-list" class="extremes-list" hidden></ul>
+        <p class="note">How far the temperature right now is outside the usual 1991–2020 range for that city's local time of day, out of about 85 big cities.</p>
+      </section>
     </section>
 
     <!-- Result page -->
@@ -40,24 +48,39 @@
 
       <h2 id="place" class="place"></h2>
 
-      <table class="data">
-        <tbody>
-          <tr><th scope="row">Local time</th><td id="local-time"></td></tr>
-          <tr><th scope="row">Temperature</th><td id="temp"></td></tr>
-          <tr><th scope="row">Normal for this time of year</th><td id="normal-range">–</td></tr>
-          <tr><th scope="row">Compared to normal</th><td id="normal-compare">–</td></tr>
-          <tr><th scope="row">Humidity</th><td id="humidity"></td></tr>
-          <tr><th scope="row">Wind</th><td id="wind"></td></tr>
-          <tr><th scope="row">Air quality (EAQI)</th><td id="air-quality">–</td></tr>
-          <tr><th scope="row">PM2.5</th><td id="pm25">–</td></tr>
-          <tr><th scope="row">PM10</th><td id="pm10">–</td></tr>
-          <tr><th scope="row">Planes in the air</th><td id="planes-count">–</td></tr>
-          <tr><th scope="row">Last updated</th><td id="planes-updated">–</td></tr>
-        </tbody>
-      </table>
+      <p class="local-time-label">Local time</p>
+      <p id="local-time" class="local-time"></p>
 
-      <p id="normal-note" class="note"></p>
-      <p id="planes-note" class="note"></p>
+      <div class="columns">
+        <section class="column" aria-label="Weather">
+          <dl>
+            <div><dt>Temperature</dt><dd id="temp"></dd></div>
+            <div><dt>Normal at this hour</dt><dd id="normal-range">–</dd></div>
+            <div><dt>Compared to normal</dt><dd id="normal-compare">–</dd></div>
+            <div><dt>Humidity</dt><dd id="humidity"></dd></div>
+            <div><dt>Wind</dt><dd id="wind"></dd></div>
+          </dl>
+        </section>
+
+        <section class="column" aria-label="Air quality">
+          <dl>
+            <div><dt>Air quality (EAQI)</dt><dd id="air-quality">–</dd></div>
+            <div><dt>PM2.5</dt><dd id="pm25">–</dd></div>
+            <div><dt>PM10</dt><dd id="pm10">–</dd></div>
+          </dl>
+        </section>
+
+        <section class="column" aria-label="Planes">
+          <dl>
+            <div><dt>Planes in the air</dt><dd id="planes-count">–</dd></div>
+          </dl>
+          <p id="planes-note" class="column-note"></p>
+        </section>
+      </div>
+
+      <p class="updated">Last updated <span id="planes-updated">–</span></p>
+
+      <p id="normal-note" class="footnote"></p>
     </section>
 
     <footer>Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></footer>

@@ -19,9 +19,10 @@ const KM_PER_NAUTICAL_MILE = 1.852;
 // adsb.fi doesn't accept a radius above 250 nautical miles (about 463 km)
 const ADSB_FI_MAX_RADIUS_NM = 250;
 
-// "Normal" temperature = average daily low and high over 1991–2020 (the WMO climate normal period),
-// within +/- 7 days of the given date. Open-Meteo has no ready-made normals, so we compute them from
-// its historical archive: one small request per year (a single 30-year request would cost ~780 API calls).
+// "Normal" temperature = the average temperature at a given hour of the day over 1991–2020 (the WMO climate
+// normal period), within +/- 7 days of the given date, plus how much it usually varies (standard deviation).
+// Open-Meteo has no ready-made normals, so we compute them from its historical archive: one small request
+// per year (a single 30-year request would cost ~780 API calls). Hourly data costs the same as daily data.
 const ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive";
 const NORMAL_FIRST_YEAR = 1991;
 const NORMAL_LAST_YEAR = 2020;
@@ -29,6 +30,34 @@ const NORMAL_WINDOW_DAYS = 7;
 const NORMAL_CONCURRENCY = 6;
 const NORMAL_MIN_YEARS = 20;
 const normalsCache = new Map();
+
+// "Unusual weather right now": for a fixed list of big cities, compare the temperature right now with the
+// normal for the same hour of the day and list the biggest differences. The normals for all cities take about
+// 30 spaced-out requests (a few minutes); the result is valid for a few days around its date and is saved to
+// disk, so neither a new day nor a server restart spends the API quota again.
+const CITIES = require("./cities.js");
+const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
+const CACHE_DIR = path.join(__dirname, ".cache");
+const CITY_NORMALS_FILE = path.join(CACHE_DIR, "city-normals-hourly.json");
+const CITY_NORMALS_SPACING_MS = 11000;
+const ANCHOR_REUSE_DAYS = 5;
+const CITY_NORMALS_RETRY_MS = 10 * 60 * 1000;
+const ANOMALIES_TTL_MS = 10 * 60 * 1000;
+const ANOMALY_LIST_SIZE = 5;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function readJsonFile(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+// "MM-DD" -> per city { m: mean temperature for each of the 24 hours, s: standard deviation per hour, b: seasonal drift per day }
+const cityNormals = new Map(Object.entries(readJsonFile(CITY_NORMALS_FILE) ?? {}));
+let cityNormalsJob = null;
+let anomaliesCache = null;
 
 const STATIC_FILES = {
   "/": ["index.html", "text/html"],
@@ -68,7 +97,19 @@ async function countPlanes(lat, lon) {
   return { count: airborne.length, radiusKm, source };
 }
 
+const DAY_MS = 86400000;
 const isoDate = (ms) => new Date(ms).toISOString().slice(0, 10);
+const round = (value, decimals) => Math.round(value * 10 ** decimals) / 10 ** decimals;
+const hourOf = (isoTime) => Number(isoTime.slice(11, 13)); // "2026-10-12T05:00" -> 5
+
+// Value at a fractional hour of the day (e.g. 5.25 = 05:15), interpolated between the neighbouring hours
+function atHour(values, hour) {
+  const first = Math.floor(hour) % 24;
+  const fraction = hour - Math.floor(hour);
+  return values[first] * (1 - fraction) + values[(first + 1) % 24] * fraction;
+}
+
+// ── Normal temperature for one place ──────────────────────────────────────────
 
 async function fetchYearWindow(lat, lon, year, month, day) {
   const params = new URLSearchParams({
@@ -76,33 +117,38 @@ async function fetchYearWindow(lat, lon, year, month, day) {
     longitude: lon,
     start_date: isoDate(Date.UTC(year, month - 1, day - NORMAL_WINDOW_DAYS)),
     end_date: isoDate(Date.UTC(year, month - 1, day + NORMAL_WINDOW_DAYS)),
-    daily: "temperature_2m_max,temperature_2m_min",
+    hourly: "temperature_2m",
     timezone: "auto",
   });
   const response = await fetch(`${ARCHIVE_URL}?${params}`, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) {
     throw new Error(`Open-Meteo archive responded with error ${response.status}`);
   }
-  return (await response.json()).daily;
+  return (await response.json()).hourly;
 }
 
 async function computeNormal(lat, lon, month, day) {
   const years = Array.from({ length: NORMAL_LAST_YEAR - NORMAL_FIRST_YEAR + 1 }, (_, i) => NORMAL_FIRST_YEAR + i);
-  const sums = { high: 0, low: 0, highCount: 0, lowCount: 0, yearsUsed: 0 };
+  const hours = Array.from({ length: 24 }, () => ({ sum: 0, squares: 0, count: 0 }));
+  let yearsUsed = 0;
   let next = 0;
 
   async function worker() {
     while (next < years.length) {
       const year = years[next++];
       try {
-        const daily = await fetchYearWindow(lat, lon, year, month, day);
-        const highs = daily.temperature_2m_max.filter((v) => v != null);
-        const lows = daily.temperature_2m_min.filter((v) => v != null);
-        sums.high += highs.reduce((a, b) => a + b, 0);
-        sums.highCount += highs.length;
-        sums.low += lows.reduce((a, b) => a + b, 0);
-        sums.lowCount += lows.length;
-        if (highs.length) sums.yearsUsed++;
+        const hourly = await fetchYearWindow(lat, lon, year, month, day);
+        let used = false;
+        hourly.time.forEach((time, i) => {
+          const value = hourly.temperature_2m[i];
+          if (value == null) return;
+          const bucket = hours[hourOf(time)];
+          bucket.sum += value;
+          bucket.squares += value * value;
+          bucket.count++;
+          used = true;
+        });
+        if (used) yearsUsed++;
       } catch (error) {
         console.error(error.message);
       }
@@ -110,22 +156,25 @@ async function computeNormal(lat, lon, month, day) {
   }
   await Promise.all(Array.from({ length: NORMAL_CONCURRENCY }, worker));
 
-  if (sums.yearsUsed < NORMAL_MIN_YEARS || !sums.highCount || !sums.lowCount) {
+  if (yearsUsed < NORMAL_MIN_YEARS || hours.some((hour) => !hour.count)) {
     throw new Error("Not enough climate data");
   }
+  const mean = hours.map((hour) => hour.sum / hour.count);
   return {
-    high: sums.high / sums.highCount,
-    low: sums.low / sums.lowCount,
-    years: sums.yearsUsed,
+    mean,
+    std: hours.map((hour, h) => Math.sqrt(Math.max(0, hour.squares / hour.count - mean[h] ** 2))),
+    years: yearsUsed,
     firstYear: NORMAL_FIRST_YEAR,
     lastYear: NORMAL_LAST_YEAR,
   };
 }
 
-// Results are cached per ~25 km grid cell and calendar day; failed lookups are not cached
+// Results are cached per place (coordinates to ~1 km) and calendar day (all 24 hours at once); failed lookups
+// are not cached. The coordinates must stay precise: Open-Meteo corrects temperature for the elevation of the
+// exact point, so snapping to a coarse grid would shift the normal by a degree or so in hilly places.
 function climateNormal(lat, lon, month, day) {
-  const gridLat = Math.round(lat * 4) / 4;
-  const gridLon = Math.round(lon * 4) / 4;
+  const gridLat = Math.round(lat * 100) / 100;
+  const gridLon = Math.round(lon * 100) / 100;
   const key = `${gridLat},${gridLon},${month}-${day}`;
   if (!normalsCache.has(key)) {
     const promise = computeNormal(gridLat, gridLon, month, day);
@@ -134,6 +183,214 @@ function climateNormal(lat, lon, month, day) {
   }
   return normalsCache.get(key);
 }
+
+// ── Normals for the list of cities ────────────────────────────────────────────
+
+// The free API answers 429 when too many calls arrive in a minute: wait and try again
+async function fetchWithRetry(url) {
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+    if (response.status !== 429) return response;
+    await sleep(15000 * attempt);
+  }
+  throw new Error("Open-Meteo is rate limiting us (429)");
+}
+
+const cityCoordinates = () => ({
+  latitude: CITIES.map((city) => city.latitude).join(","),
+  longitude: CITIES.map((city) => city.longitude).join(","),
+});
+
+const dayOfYear = (month, day) => (Date.UTC(2001, month - 1, day) - Date.UTC(2001, 0, 1)) / DAY_MS;
+// Signed distance in days from day-of-year a to b, wrapped around the new year
+const dayDistance = (a, b) => {
+  const raw = b - a;
+  return raw - 365 * Math.round(raw / 365);
+};
+
+// A computed climatology is valid for a few days on either side of its anchor date: inside the +/-7 day
+// window the normal is almost a straight line in time, so besides the hourly means at the anchor date we
+// keep the seasonal drift per day (b) and shift the normal by it for the days around the anchor.
+function findAnchor(month, day) {
+  const today = dayOfYear(month, day);
+  let best = null;
+  for (const [key, normals] of cityNormals) {
+    const [anchorMonth, anchorDay] = key.split("-").map(Number);
+    const offset = dayDistance(dayOfYear(anchorMonth, anchorDay), today);
+    if (Math.abs(offset) <= ANCHOR_REUSE_DAYS && (!best || Math.abs(offset) < Math.abs(best.offset))) {
+      best = { key, normals, offset };
+    }
+  }
+  return best;
+}
+
+// Slope of the least-squares line through the per-day mean temperatures of the window (degrees per day)
+function driftPerDay(daySums, dayCounts) {
+  const points = [];
+  daySums.forEach((sum, k) => {
+    if (dayCounts[k]) points.push([k - NORMAL_WINDOW_DAYS, sum / dayCounts[k]]);
+  });
+  if (points.length < 10) return null;
+
+  const meanX = points.reduce((s, [x]) => s + x, 0) / points.length;
+  const meanY = points.reduce((s, [, y]) => s + y, 0) / points.length;
+  const sxx = points.reduce((s, [x]) => s + (x - meanX) ** 2, 0);
+  const sxy = points.reduce((s, [x, y]) => s + (x - meanX) * (y - meanY), 0);
+  return sxy / sxx;
+}
+
+function summarizeCity(acc) {
+  const drift = driftPerDay(acc.daySum, acc.dayCount);
+  if (drift == null || acc.hourCount.some((count) => !count)) return null;
+
+  const mean = acc.hourSum.map((sum, h) => sum / acc.hourCount[h]);
+  const std = acc.hourSquares.map((squares, h) => Math.sqrt(Math.max(0, squares / acc.hourCount[h] - mean[h] ** 2)));
+  return { m: mean.map((v) => round(v, 2)), s: std.map((v) => round(v, 2)), b: round(drift, 3) };
+}
+
+// One request per year covering every city. The free API allows 600 weighted calls a minute and each of
+// these requests weighs about 90, so they are spaced out: the whole job takes roughly five minutes.
+async function computeCityNormals(month, day, job) {
+  const years = Array.from({ length: NORMAL_LAST_YEAR - NORMAL_FIRST_YEAR + 1 }, (_, i) => NORMAL_FIRST_YEAR + i);
+  const windowLength = 2 * NORMAL_WINDOW_DAYS + 1;
+  const acc = CITIES.map(() => ({
+    hourSum: new Array(24).fill(0),
+    hourSquares: new Array(24).fill(0),
+    hourCount: new Array(24).fill(0),
+    daySum: new Array(windowLength).fill(0),
+    dayCount: new Array(windowLength).fill(0),
+  }));
+  let yearsUsed = 0;
+  let lastStart = 0;
+  job.total = years.length;
+  job.done = 0;
+
+  for (const year of years) {
+    const wait = lastStart + CITY_NORMALS_SPACING_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastStart = Date.now();
+
+    try {
+      const windowStart = Date.UTC(year, month - 1, day - NORMAL_WINDOW_DAYS);
+      const params = new URLSearchParams({
+        ...cityCoordinates(),
+        start_date: isoDate(windowStart),
+        end_date: isoDate(Date.UTC(year, month - 1, day + NORMAL_WINDOW_DAYS)),
+        hourly: "temperature_2m",
+        timezone: "auto",
+      });
+      const response = await fetchWithRetry(`${ARCHIVE_URL}?${params}`);
+      if (!response.ok) throw new Error(`Open-Meteo archive responded with error ${response.status}`);
+      const locations = await response.json();
+
+      locations.forEach((location, i) => {
+        const { time, temperature_2m: temperatures } = location.hourly;
+        time.forEach((t, index) => {
+          const value = temperatures[index];
+          if (value == null) return;
+          const date = Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1, Number(t.slice(8, 10)));
+          const dayIndex = Math.round((date - windowStart) / DAY_MS);
+          if (dayIndex < 0 || dayIndex >= windowLength) return;
+
+          const hour = hourOf(t);
+          acc[i].hourSum[hour] += value;
+          acc[i].hourSquares[hour] += value * value;
+          acc[i].hourCount[hour]++;
+          acc[i].daySum[dayIndex] += value;
+          acc[i].dayCount[dayIndex]++;
+        });
+      });
+      yearsUsed++;
+    } catch (error) {
+      console.error(error.message);
+    }
+    job.done++;
+  }
+
+  if (yearsUsed < NORMAL_MIN_YEARS) throw new Error("Not enough climate data for the city list");
+  return acc.map(summarizeCity);
+}
+
+// Returns the normals if we have some for today's date, otherwise starts the (slow) computation in the background
+function ensureCityNormals(month, day) {
+  const anchor = findAnchor(month, day);
+  if (anchor) return { status: "ready", anchor };
+
+  const job = cityNormalsJob;
+  const busy = job?.status === "computing";
+  const mustWait = job?.status === "error" && Date.now() - job.failedAt < CITY_NORMALS_RETRY_MS;
+  if (!busy && !mustWait) {
+    const key = `${month}-${day}`;
+    const newJob = { key, status: "computing", done: 0, total: NORMAL_LAST_YEAR - NORMAL_FIRST_YEAR + 1 };
+    cityNormalsJob = newJob;
+    console.log(`Computing climate normals for ${CITIES.length} cities (${key}), this takes about five minutes...`);
+    computeCityNormals(month, day, newJob)
+      .then((normals) => {
+        cityNormals.set(key, normals);
+        fs.mkdirSync(CACHE_DIR, { recursive: true });
+        fs.writeFileSync(CITY_NORMALS_FILE, JSON.stringify(Object.fromEntries(cityNormals)));
+        newJob.status = "ready";
+        console.log("City normals ready");
+      })
+      .catch((error) => {
+        console.error(error.message);
+        newJob.status = "error";
+        newJob.failedAt = Date.now();
+      });
+  }
+
+  const { status, done, total } = cityNormalsJob;
+  return { status: status === "ready" ? "computing" : status, done, total };
+}
+
+// The places whose temperature right now is furthest from normal for their local time of day (no forecasts involved)
+async function getAnomalies() {
+  const now = new Date();
+  const month = now.getUTCMonth() + 1;
+  const day = now.getUTCDate();
+  const key = `${month}-${day}`;
+
+  const result = ensureCityNormals(month, day);
+  if (result.status !== "ready") return result;
+  if (anomaliesCache?.key === key && Date.now() - anomaliesCache.at < ANOMALIES_TTL_MS) return anomaliesCache.data;
+
+  const params = new URLSearchParams({ ...cityCoordinates(), current: "temperature_2m", timezone: "auto" });
+  const response = await fetch(`${FORECAST_URL}?${params}`, { signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error(`Open-Meteo forecast responded with error ${response.status}`);
+  const observations = await response.json();
+
+  // "Normal" is a range (mean +/- one standard deviation for this hour); the difference is counted from the
+  // nearest edge of that range, and is 0 inside it. Rounded the same way as on the city page (see app.js).
+  const { normals, offset } = result.anchor;
+  const list = CITIES.map((city, i) => {
+    const { time, temperature_2m: temperature } = observations[i].current;
+    const localHour = hourOf(time) + Number(time.slice(14, 16)) / 60; // the city's own local time
+    if (!normals[i]) return { ...city, anomaly: 0 };
+
+    const drift = normals[i].b * offset;
+    const lowExact = atHour(normals[i].m, localHour) + drift - atHour(normals[i].s, localHour);
+    const highExact = atHour(normals[i].m, localHour) + drift + atHour(normals[i].s, localHour);
+    const low = Math.round(lowExact);
+    const high = Math.round(highExact);
+    const rounded = Math.round(temperature);
+    const anomaly = rounded > high ? rounded - high : rounded < low ? rounded - low : 0;
+    const exact = temperature > highExact ? temperature - highExact : temperature < lowExact ? temperature - lowExact : 0;
+    return { ...city, now: round(temperature, 1), low, high, anomaly, exact };
+  }).filter((city) => city.anomaly !== 0);
+
+  const data = {
+    status: "ready",
+    updated: now.toISOString(),
+    unusual: list
+      .sort((a, b) => Math.abs(b.anomaly) - Math.abs(a.anomaly) || Math.abs(b.exact) - Math.abs(a.exact))
+      .slice(0, ANOMALY_LIST_SIZE)
+      .map(({ exact, ...city }) => city),
+  };
+  anomaliesCache = { key, at: Date.now(), data };
+  return data;
+}
+
+// ── HTTP server ───────────────────────────────────────────────────────────────
 
 function sendJson(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -159,18 +416,35 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (url.pathname === "/api/anomalies") {
+    try {
+      return sendJson(res, 200, await getAnomalies());
+    } catch (error) {
+      console.error(error.message);
+      return sendJson(res, 502, { error: "Could not compute the unusual weather list." });
+    }
+  }
+
   if (url.pathname === "/api/normal") {
-    const params = ["lat", "lon", "month", "day"].map((name) => Number(url.searchParams.get(name)));
-    const [lat, lon, month, day] = params;
-    const valid = ["lat", "lon", "month", "day"].every((name) => url.searchParams.has(name))
+    const names = ["lat", "lon", "month", "day", "hour"];
+    const [lat, lon, month, day, hour] = names.map((name) => Number(url.searchParams.get(name)));
+    const valid = names.every((name) => url.searchParams.has(name))
       && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
       && Number.isInteger(month) && month >= 1 && month <= 12
-      && Number.isInteger(day) && day >= 1 && day <= 31;
+      && Number.isInteger(day) && day >= 1 && day <= 31
+      && hour >= 0 && hour < 24;
     if (!valid) {
-      return sendJson(res, 400, { error: "Provide a valid lat, lon, month and day." });
+      return sendJson(res, 400, { error: "Provide a valid lat, lon, month, day and hour." });
     }
     try {
-      return sendJson(res, 200, await climateNormal(lat, lon, month, day));
+      const normal = await climateNormal(lat, lon, month, day);
+      return sendJson(res, 200, {
+        mean: atHour(normal.mean, hour),
+        std: atHour(normal.std, hour),
+        years: normal.years,
+        firstYear: normal.firstYear,
+        lastYear: normal.lastYear,
+      });
     } catch (error) {
       console.error(error.message);
       return sendJson(res, 502, { error: "Could not compute the normal temperature." });

@@ -175,6 +175,46 @@ h1 {
   margin: 32px 0 12px;
 }
 
+/* Hot / cold lists */
+.extremes {
+  margin-top: 8px;
+}
+
+.extremes-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.extremes-list button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  color: #000;
+  background: none;
+  border: none;
+  border-top: 1px solid #000;
+  border-left: 1px solid #000;
+  border-right: 1px solid #000;
+  cursor: pointer;
+}
+
+.extremes-list li:last-child button {
+  border-bottom: 1px solid #000;
+}
+
+.extremes-list button:hover,
+.extremes-list button:focus-visible {
+  color: #fff;
+  background: #000;
+  outline: none;
+}
+
 /* Black-and-white map: the colour tiles are desaturated */
 .map {
   height: 360px;
@@ -223,37 +263,80 @@ h1 {
   letter-spacing: -0.04em;
 }
 
-.data {
-  width: 100%;
-  border-collapse: collapse;
+/* Local time: outside the columns, larger than the data */
+.local-time-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
 }
 
-.data th,
-.data td {
-  padding: 10px 0;
-  text-align: left;
-  vertical-align: top;
-  font-weight: 400;
+.local-time {
+  margin: 2px 0 24px;
+  font-size: clamp(22px, 5.5vw, 34px);
+  font-weight: 300;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Three boxed columns side by side: weather, air quality, planes */
+.columns {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid #000;
+}
+
+.column + .column {
+  border-left: 1px solid #000;
+}
+
+.column dl {
+  margin: 0;
+}
+
+.column dl > div {
+  padding: 10px 12px;
+}
+
+.column dl > div + div {
   border-top: 1px solid #000;
 }
 
-.data tr:last-child th,
-.data tr:last-child td {
-  border-bottom: 1px solid #000;
+.column dt {
+  font-size: 12px;
+  font-weight: 700;
 }
 
-.data th {
-  width: 45%;
-  padding-right: 16px;
-}
-
-.data td {
+.column dd {
+  margin: 2px 0 0;
   font-variant-numeric: tabular-nums;
+}
+
+.column-note {
+  margin: -4px 0 0;
+  padding: 0 12px 10px;
+  font-size: 12px;
+  color: #6e6e6e;
+}
+
+.updated {
+  margin: 12px 0 0;
+  font-size: 12px;
 }
 
 .note {
   min-height: 1.3em;
   margin: 12px 0 0;
+  font-size: 12px;
+  color: #6e6e6e;
+}
+
+/* Grey footnote at the bottom of the result page */
+.footnote {
+  min-height: 1.3em;
+  margin: 24px 0 0;
+  font-size: 12px;
+  color: #6e6e6e;
 }
 
 footer {
@@ -276,11 +359,19 @@ footer a {
     font-size: 20px;
   }
 
-  .data th {
-    width: 50%;
-  }
-
   .map {
     height: 300px;
+  }
+}
+
+/* Phones: the columns stack */
+@media (max-width: 560px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+
+  .column + .column {
+    border-left: 0;
+    border-top: 1px solid #000;
   }
 }

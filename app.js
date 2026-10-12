@@ -1,50 +1,37 @@
 const GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
-const LAST_CITY_KEY = "pogoda:lastCity";
-const DEFAULT_CITY = "Warszawa";
+const AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality";
+const REVERSE_GEOCODING_URL ="https://nominatim.openstreetmap.org/reverse";
+const PLANES_REFRESH_MS = 3000;
+const SUGGEST_DELAY_MS = 250;
+const SUGGEST_MIN_LENGTH = 2;
+const SUGGEST_COUNT = 5;
 
-// Kody pogody WMO używane przez Open-Meteo
-const WEATHER_CODES = {
-  0: ["☀️", "Bezchmurnie"],
-  1: ["🌤️", "Przeważnie słonecznie"],
-  2: ["⛅", "Częściowe zachmurzenie"],
-  3: ["☁️", "Pochmurno"],
-  45: ["🌫️", "Mgła"],
-  48: ["🌫️", "Mgła osadzająca szadź"],
-  51: ["🌦️", "Lekka mżawka"],
-  53: ["🌦️", "Mżawka"],
-  55: ["🌦️", "Gęsta mżawka"],
-  56: ["🌧️", "Marznąca mżawka"],
-  57: ["🌧️", "Gęsta marznąca mżawka"],
-  61: ["🌧️", "Lekki deszcz"],
-  63: ["🌧️", "Deszcz"],
-  65: ["🌧️", "Ulewny deszcz"],
-  66: ["🌧️", "Marznący deszcz"],
-  67: ["🌧️", "Silny marznący deszcz"],
-  71: ["🌨️", "Lekki śnieg"],
-  73: ["🌨️", "Śnieg"],
-  75: ["❄️", "Intensywny śnieg"],
-  77: ["🌨️", "Ziarna śnieżne"],
-  80: ["🌦️", "Przelotny deszcz"],
-  81: ["🌧️", "Przelotne opady deszczu"],
-  82: ["⛈️", "Gwałtowne ulewy"],
-  85: ["🌨️", "Przelotny śnieg"],
-  86: ["❄️", "Intensywne opady śniegu"],
-  95: ["⛈️", "Burza"],
-  96: ["⛈️", "Burza z gradem"],
-  99: ["⛈️", "Silna burza z gradem"],
-};
+const TITLE_WORDS = ["NOW,", "WARMING"];
 
+const introView = document.getElementById("intro-view");
+const introTitleEl = document.getElementById("intro-title");
+const startButton = document.getElementById("start-button");
+const appEl = document.getElementById("app");
+const startView = document.getElementById("start-view");
+const resultView = document.getElementById("result-view");
 const form = document.getElementById("search-form");
 const input = document.getElementById("city-input");
+const suggestionsEl = document.getElementById("suggestions");
 const statusEl = document.getElementById("status");
-const currentEl = document.getElementById("current");
-const forecastEl = document.getElementById("forecast");
-const daysEl = document.getElementById("days");
+const backButton = document.getElementById("back");
+const localTimeEl = document.getElementById("local-time");
+const planesCountEl = document.getElementById("planes-count");
+const planesUpdatedEl = document.getElementById("planes-updated");
+const planesNoteEl = document.getElementById("planes-note");
 
-function describe(code) {
-  return WEATHER_CODES[code] ?? ["❔", "Brak opisu"];
-}
+let planesCity = null;
+let planesTimer = null;
+let clockTimeZone = null;
+let suggestTimer = null;
+let suggestToken = 0;
+let map = null;
+let marker = null;
 
 function setStatus(message, isError = false) {
   statusEl.textContent = message;
@@ -54,100 +41,362 @@ function setStatus(message, isError = false) {
 async function fetchJson(url, params) {
   const response = await fetch(`${url}?${new URLSearchParams(params)}`);
   if (!response.ok) {
-    throw new Error(`Serwer pogody odpowiedział błędem (${response.status}).`);
+    throw new Error(`The weather service returned an error (${response.status}).`);
   }
   return response.json();
 }
 
-async function findCity(name) {
-  const data = await fetchJson(GEOCODING_URL, { name, count: 1, language: "pl" });
-  if (!data.results?.length) {
-    throw new Error(`Nie znaleziono miejscowości „${name}”.`);
-  }
-  return data.results[0];
+// ── Clock ─────────────────────────────────────────────────────────────────────
+
+function updateClock() {
+  if (!clockTimeZone) return;
+  localTimeEl.textContent = new Date().toLocaleString("en-GB", {
+    timeZone: clockTimeZone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
 }
+
+setInterval(updateClock, 1000);
+
+// ── Search by name (results always in English) ────────────────────────────────
+
+function searchCities(name, count) {
+  return fetchJson(GEOCODING_URL, { name, count, language: "en" }).then((data) => data.results ?? []);
+}
+
+async function findCity(name) {
+  const [city] = await searchCities(name, 1);
+  if (!city) throw new Error(`City "${name}" not found.`);
+  return city;
+}
+
+function hideSuggestions() {
+  suggestToken++;
+  suggestionsEl.hidden = true;
+  suggestionsEl.replaceChildren();
+}
+
+function renderSuggestions(cities) {
+  if (!cities.length) return hideSuggestions();
+
+  suggestionsEl.replaceChildren(
+    ...cities.map((city) => {
+      const label = [...new Set([city.name, city.admin1, city.country].filter(Boolean))].join(", ");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.addEventListener("click", () => {
+        hideSuggestions();
+        input.value = city.name;
+        openCity(city);
+      });
+      const item = document.createElement("li");
+      item.append(button);
+      return item;
+    }),
+  );
+  suggestionsEl.hidden = false;
+}
+
+async function loadSuggestions(query) {
+  const token = ++suggestToken;
+  try {
+    const cities = await searchCities(query, SUGGEST_COUNT);
+    if (token === suggestToken) renderSuggestions(cities);
+  } catch {
+    if (token === suggestToken) hideSuggestions();
+  }
+}
+
+input.addEventListener("input", () => {
+  clearTimeout(suggestTimer);
+  const query = input.value.trim();
+  if (query.length < SUGGEST_MIN_LENGTH) return hideSuggestions();
+  suggestTimer = setTimeout(() => loadSuggestions(query), SUGGEST_DELAY_MS);
+});
+
+document.addEventListener("click", (event) => {
+  if (!form.contains(event.target) && !suggestionsEl.contains(event.target)) hideSuggestions();
+});
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  clearTimeout(suggestTimer);
+  hideSuggestions();
+  const name = input.value.trim();
+  if (name) openCity(findCity(name));
+});
+
+// ── Map ───────────────────────────────────────────────────────────────────────
+
+function coordinatesLabel(lat, lon) {
+  return `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? "E" : "W"}`;
+}
+
+// Turns a clicked point into a place name; falls back to coordinates (e.g. in the middle of the ocean)
+async function reverseGeocode(latitude, longitude) {
+  const fallback = { name: coordinatesLabel(latitude, longitude), latitude, longitude };
+  try {
+    const data = await fetchJson(REVERSE_GEOCODING_URL, {
+      format: "jsonv2",
+      lat: latitude,
+      lon: longitude,
+      zoom: 10,
+      "accept-language": "en",
+    });
+    const address = data.address;
+    if (!address) return fallback;
+    const name = address.city || address.town || address.village || address.municipality
+      || address.county || address.state || address.region;
+    return name ? { name, country: address.country, latitude, longitude } : { ...fallback, country: address.country };
+  } catch {
+    return fallback;
+  }
+}
+
+function initMap() {
+  if (!window.L) {
+    document.getElementById("map").hidden = true;
+    return;
+  }
+
+  map = L.map("map", { center: [30, 10], zoom: 2, minZoom: 2, worldCopyJump: true });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap contributors",
+    maxZoom: 19,
+  }).addTo(map);
+
+  map.on("click", (event) => {
+    const { lat, lng } = event.latlng.wrap();
+    marker?.remove();
+    marker = L.circleMarker([lat, lng], { radius: 6, color: "#000", weight: 2, fillColor: "#000", fillOpacity: 1 }).addTo(map);
+    setStatus("Looking up the place…");
+    openCity(reverseGeocode(lat, lng));
+  });
+}
+
+// ── Weather ───────────────────────────────────────────────────────────────────
 
 function fetchWeather(city) {
   return fetchJson(FORECAST_URL, {
     latitude: city.latitude,
     longitude: city.longitude,
-    current: "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code",
-    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+    current: "temperature_2m,relative_humidity_2m,wind_speed_10m",
     timezone: "auto",
-    forecast_days: 7,
   });
 }
 
-function renderCurrent(city, weather) {
+// Air quality is a bonus: if it fails, the rest of the page still works
+function fetchAirQuality(city) {
+  return fetchJson(AIR_QUALITY_URL, {
+    latitude: city.latitude,
+    longitude: city.longitude,
+    current: "european_aqi,pm2_5,pm10",
+    timezone: "auto",
+  }).catch(() => null);
+}
+
+// European Air Quality Index bands
+function aqiLevel(aqi) {
+  if (aqi <= 20) return "Good";
+  if (aqi <= 40) return "Fair";
+  if (aqi <= 60) return "Moderate";
+  if (aqi <= 80) return "Poor";
+  if (aqi <= 100) return "Very poor";
+  return "Extremely poor";
+}
+
+function renderAirQuality(air) {
+  const current = air?.current;
+  const aqi = current?.european_aqi;
+  const micrograms = (value) => (value == null ? "–" : `${value.toFixed(1)} µg/m³`);
+
+  document.getElementById("air-quality").textContent = aqi == null ? "–" : `${Math.round(aqi)} · ${aqiLevel(aqi)}`;
+  document.getElementById("pm25").textContent = micrograms(current?.pm2_5);
+  document.getElementById("pm10").textContent = micrograms(current?.pm10);
+}
+
+function renderCity(city, weather, air) {
   const current = weather.current;
-  const [icon, description] = describe(current.weather_code);
 
   document.getElementById("place").textContent = [city.name, city.country].filter(Boolean).join(", ");
-  document.getElementById("icon").textContent = icon;
   document.getElementById("temp").textContent = `${Math.round(current.temperature_2m)}°C`;
-  document.getElementById("description").textContent = description;
-  document.getElementById("feels").textContent = `${Math.round(current.apparent_temperature)}°C`;
   document.getElementById("humidity").textContent = `${current.relative_humidity_2m}%`;
   document.getElementById("wind").textContent = `${Math.round(current.wind_speed_10m)} km/h`;
-  currentEl.hidden = false;
+  renderAirQuality(air);
+
+  clockTimeZone = city.timezone ?? weather.timezone;
+  updateClock();
 }
 
-function renderForecast(weather) {
-  const daily = weather.daily;
-  daysEl.replaceChildren();
+// ── Normal temperature ────────────────────────────────────────────────────────
 
-  daily.time.forEach((date, i) => {
-    const [icon, description] = describe(daily.weather_code[i]);
-    // Samo "YYYY-MM-DD" byłoby parsowane jako UTC, co może przesunąć dzień
-    const dayName = new Date(`${date}T12:00`).toLocaleDateString("pl-PL", {
-      weekday: "long",
-      day: "numeric",
-      month: "numeric",
-    });
-    const rain = daily.precipitation_probability_max[i];
+const normalRangeEl = document.getElementById("normal-range");
+const normalCompareEl = document.getElementById("normal-compare");
+const normalNoteEl = document.getElementById("normal-note");
+let normalCity = null;
 
-    const li = document.createElement("li");
-    li.append(
-      cell("day-name", `${icon} ${dayName}`, description),
-      cell("day-rain", rain == null ? "" : `💧 ${rain}%`),
-      cell("day-min", `${Math.round(daily.temperature_2m_min[i])}°`),
-      cell("day-max", `${Math.round(daily.temperature_2m_max[i])}°`),
-    );
-    daysEl.append(li);
-  });
-
-  forecastEl.hidden = false;
+function setNormal(range, compare = "–", note = "") {
+  normalRangeEl.textContent = range;
+  normalCompareEl.textContent = compare;
+  normalNoteEl.textContent = note;
 }
 
-function cell(className, text, title) {
-  const span = document.createElement("span");
-  span.className = className;
-  span.textContent = text;
-  if (title) span.title = title;
-  return span;
-}
+// The server computes the average daily low and high for this date over 1991–2020 (first request per place takes a moment)
+async function loadNormal(city, weather) {
+  normalCity = city;
+  setNormal("calculating…");
 
-async function showWeather(name) {
-  setStatus("Pobieram dane…");
+  const [, month, day] = weather.current.time.slice(0, 10).split("-").map(Number);
+  const temp = Math.round(weather.current.temperature_2m);
   try {
-    const city = await findCity(name);
-    const weather = await fetchWeather(city);
-    renderCurrent(city, weather);
-    renderForecast(weather);
+    const params = new URLSearchParams({ lat: city.latitude, lon: city.longitude, month, day });
+    const response = await fetch(`api/normal?${params}`);
+    if (!response.ok) throw new Error();
+    const normal = await response.json();
+    if (city !== normalCity) return;
+
+    const low = Math.round(normal.low);
+    const high = Math.round(normal.high);
+    let compare = "within the normal range";
+    if (temp > high) compare = `${temp - high}°C above the usual high`;
+    else if (temp < low) compare = `${low - temp}°C below the usual low`;
+
+    setNormal(
+      `${low}°C to ${high}°C`,
+      compare,
+      `Normal range: the average daily low to high around this date (±7 days), ${normal.firstYear}–${normal.lastYear}.`,
+    );
+  } catch {
+    if (city === normalCity) setNormal("unavailable");
+  }
+}
+
+function showView(name) {
+  introView.hidden = name !== "intro";
+  appEl.hidden = name === "intro";
+  startView.hidden = name !== "start";
+  resultView.hidden = name !== "result";
+  window.scrollTo(0, 0);
+  if (name === "start") map?.invalidateSize();
+}
+
+// Accepts a city or a promise of one
+async function openCity(cityOrPromise) {
+  setStatus("Loading…");
+  try {
+    const city = await cityOrPromise;
+    const [weather, air] = await Promise.all([fetchWeather(city), fetchAirQuality(city)]);
+    renderCity(city, weather, air);
+    loadNormal(city, weather);
+    watchPlanes(city);
     setStatus("");
-    localStorage.setItem(LAST_CITY_KEY, city.name);
+    showView("result");
   } catch (error) {
-    const message = error instanceof TypeError ? "Brak połączenia z serwerem pogody." : error.message;
+    marker?.remove();
+    const message = error instanceof TypeError ? "Can't reach the weather service." : error.message;
     setStatus(message, true);
   }
 }
 
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const name = input.value.trim();
-  if (name) showWeather(name);
+backButton.addEventListener("click", () => {
+  clearTimeout(planesTimer);
+  planesCity = null;
+  normalCity = null;
+  clockTimeZone = null;
+  marker?.remove();
+  input.value = "";
+  setStatus("");
+  showView("start");
+  input.focus();
 });
 
-const startCity = localStorage.getItem(LAST_CITY_KEY) || DEFAULT_CITY;
-input.value = startCity;
-showWeather(startCity);
+// ── Planes ────────────────────────────────────────────────────────────────────
+
+function setPlanes(count, updated = "–", note = "") {
+  planesCountEl.textContent = count;
+  planesUpdatedEl.textContent = updated;
+  planesNoteEl.textContent = note;
+}
+
+function watchPlanes(city) {
+  clearTimeout(planesTimer);
+  planesCity = city;
+  setPlanes("loading…");
+  updatePlanes(city);
+}
+
+async function updatePlanes(city) {
+  try {
+    const response = await fetch(`api/planes?${new URLSearchParams({ lat: city.latitude, lon: city.longitude })}`);
+    if (!response.ok) throw new Error();
+    const planes = await response.json();
+    if (city !== planesCity) return;
+    setPlanes(
+      planes.count,
+      new Date().toLocaleTimeString("en-GB"),
+      `Planes counted within ${planes.radiusKm} km of ${city.name}. Source: ${planes.source}.`,
+    );
+  } catch {
+    if (city !== planesCity) return;
+    setPlanes(
+      location.protocol === "file:"
+        ? "needs the server: run “node server.js” and open http://localhost:3000"
+        : "no data, retrying…",
+    );
+  }
+  planesTimer = setTimeout(() => updatePlanes(city), PLANES_REFRESH_MS);
+}
+
+// ── Intro ─────────────────────────────────────────────────────────────────────
+
+// Every letter and the comma of the title fire a "letter-hover" event on the document when the pointer enters them.
+// This is the hook for the synth: document.addEventListener("letter-hover", (e) => { ... })
+//   e.detail = { char: "W", index: 2, element }   (index: N0 O1 W2 ,3 W4 A5 R6 M7 I8 N9 G10; the space is skipped)
+function buildTitle() {
+  let letterIndex = 0;
+
+  TITLE_WORDS.forEach((line, wordIndex) => {
+    if (wordIndex > 0) {
+      const gap = document.createElement("span");
+      gap.className = "letter";
+      gap.setAttribute("aria-hidden", "true");
+      gap.textContent = " ";
+      introTitleEl.append(gap);
+    }
+
+    const word = document.createElement("span");
+    word.className = "word";
+    word.setAttribute("aria-hidden", "true");
+
+    for (const char of line) {
+      const letter = document.createElement("span");
+      letter.className = "letter";
+      letter.textContent = char;
+
+      if (/[\p{L},]/u.test(char)) {
+        const index = letterIndex++;
+        letter.classList.add("letter-live");
+        letter.addEventListener("pointerenter", () => {
+          document.dispatchEvent(new CustomEvent("letter-hover", { detail: { char, index, element: letter } }));
+        });
+      }
+      word.append(letter);
+    }
+    introTitleEl.append(word);
+  });
+}
+
+startButton.addEventListener("click", () => {
+  showView("start");
+  input.focus();
+});
+
+buildTitle();
+initMap();

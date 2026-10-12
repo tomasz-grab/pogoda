@@ -1,44 +1,69 @@
 <!DOCTYPE html>
-<html lang="pl">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Pogoda</title>
+  <title>Now, Warming</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="app">
-    <h1>Pogoda</h1>
+  <!-- Intro page: giant title (letters are built in app.js) and a small "start" -->
+  <section id="intro-view" class="intro">
+    <h1 id="intro-title" class="intro-title" aria-label="Now, warming"></h1>
+    <button type="button" id="start-button" class="link start">start <span aria-hidden="true">→</span></button>
+  </section>
 
-    <form id="search-form" class="search">
-      <input id="city-input" type="text" placeholder="Wpisz miasto, np. Warszawa" autocomplete="off" required>
-      <button type="submit">Szukaj</button>
-    </form>
+  <main id="app" class="app" hidden>
+    <!-- Start page: only a place to type, plus a map to click -->
+    <section id="start-view">
+      <h1>Weather</h1>
 
-    <p id="status" class="status" role="status"></p>
+      <form id="search-form" class="search" autocomplete="off">
+        <input id="city-input" type="text" placeholder="Type a city" autocomplete="off" spellcheck="false" lang="en" required>
+        <button type="submit">Search</button>
+      </form>
+      <ul id="suggestions" class="suggestions" hidden></ul>
 
-    <section id="current" class="current" hidden>
-      <h2 id="place"></h2>
-      <div class="current-main">
-        <span id="icon" class="icon"></span>
-        <span id="temp" class="temp"></span>
-      </div>
-      <p id="description" class="description"></p>
-      <dl class="details">
-        <div><dt>Odczuwalna</dt><dd id="feels"></dd></div>
-        <div><dt>Wilgotność</dt><dd id="humidity"></dd></div>
-        <div><dt>Wiatr</dt><dd id="wind"></dd></div>
-      </dl>
+      <p id="status" class="status" role="status"></p>
+
+      <p class="hint">Or click anywhere on the map</p>
+      <div id="map" class="map"></div>
     </section>
 
-    <section id="forecast" class="forecast" hidden>
-      <h3>Prognoza na 7 dni</h3>
-      <ul id="days"></ul>
+    <!-- Result page -->
+    <section id="result-view" hidden>
+      <button type="button" id="back" class="link">← New search</button>
+
+      <h2 id="place" class="place"></h2>
+
+      <table class="data">
+        <tbody>
+          <tr><th scope="row">Local time</th><td id="local-time"></td></tr>
+          <tr><th scope="row">Temperature</th><td id="temp"></td></tr>
+          <tr><th scope="row">Normal for this time of year</th><td id="normal-range">–</td></tr>
+          <tr><th scope="row">Compared to normal</th><td id="normal-compare">–</td></tr>
+          <tr><th scope="row">Humidity</th><td id="humidity"></td></tr>
+          <tr><th scope="row">Wind</th><td id="wind"></td></tr>
+          <tr><th scope="row">Air quality (EAQI)</th><td id="air-quality">–</td></tr>
+          <tr><th scope="row">PM2.5</th><td id="pm25">–</td></tr>
+          <tr><th scope="row">PM10</th><td id="pm10">–</td></tr>
+          <tr><th scope="row">Planes in the air</th><td id="planes-count">–</td></tr>
+          <tr><th scope="row">Last updated</th><td id="planes-updated">–</td></tr>
+        </tbody>
+      </table>
+
+      <p id="normal-note" class="note"></p>
+      <p id="planes-note" class="note"></p>
     </section>
 
-    <footer>Dane: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></footer>
+    <footer>Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></footer>
   </main>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

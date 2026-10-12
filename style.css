@@ -1,165 +1,286 @@
-:root {
-  --bg: #eef3f9;
-  --card: #ffffff;
-  --text: #1c2733;
-  --muted: #6b7a8c;
-  --accent: #2563eb;
-  --border: #dbe3ee;
-}
+/* White page, black text, cargo.site-style layout (font: Inter, a free stand-in for Diatype) */
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1722;
-    --card: #1a2433;
-    --text: #e8eef6;
-    --muted: #93a2b5;
-    --accent: #60a5fa;
-    --border: #2a374a;
-  }
+:root {
+  color-scheme: light;
 }
 
 * {
   box-sizing: border-box;
 }
 
+::selection {
+  background: #000;
+  color: #fff;
+}
+
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
-  padding: 32px 16px;
-  background: var(--bg);
-  color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  padding: 40px 24px 64px;
+  background: #fff;
+  color: #000;
+  font-family: Inter, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
 }
 
 .app {
-  max-width: 520px;
+  max-width: 640px;
   margin: 0 auto;
 }
 
-h1 {
-  margin: 0 0 16px;
+h1,
+h2 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 400;
 }
 
+h1 {
+  margin-bottom: 40px;
+}
+
+/* Intro: giant title, small "start" underneath */
+.intro {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-height: calc(100vh - 104px);
+}
+
+/* One line, centred; the size is tied to the viewport width so it always fits */
+.intro-title {
+  margin: 0;
+  font-size: clamp(28px, 10.5vw, 200px);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.letter {
+  display: inline-block;
+  cursor: default;
+}
+
+/* Hover: the letter turns white, i.e. disappears, instantly (this is also where the sound will be triggered) */
+.letter-live:hover {
+  color: #fff;
+}
+
+.start {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  font-size: 15px;
+}
+
+.start span {
+  display: inline-block;
+  transition: transform 0.15s;
+}
+
+.start:hover span,
+.start:focus-visible span {
+  transform: translateX(4px);
+}
+
+/* Search: a single line, no boxes */
 .search {
   display: flex;
-  gap: 8px;
+  align-items: baseline;
+  gap: 16px;
+  border-bottom: 1px solid #000;
 }
 
 .search input {
   flex: 1;
   min-width: 0;
-  padding: 12px 14px;
-  font-size: 16px;
-  color: var(--text);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  padding: 8px 0;
+  font: inherit;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  color: #000;
+  background: none;
+  border: none;
+  border-radius: 0;
+  outline: none;
 }
 
-.search button {
-  padding: 12px 18px;
-  font-size: 16px;
-  color: #fff;
-  background: var(--accent);
+.search input::placeholder {
+  color: #000;
+  opacity: 0.35;
+}
+
+.search button,
+.link {
+  padding: 0;
+  font: inherit;
+  color: #000;
+  background: none;
   border: none;
-  border-radius: 10px;
+  border-bottom: 1px solid transparent;
   cursor: pointer;
 }
 
-.status {
-  min-height: 1.4em;
-  margin: 12px 0;
-  color: var(--muted);
+.search button:hover,
+.search button:focus-visible,
+.link:hover,
+.link:focus-visible {
+  border-bottom-color: #000;
+  outline: none;
 }
 
-.status.error {
-  color: #dc2626;
-}
-
-.current,
-.forecast {
-  padding: 20px;
-  margin-bottom: 16px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-}
-
-.current h2,
-.forecast h3 {
-  margin: 0 0 12px;
-}
-
-.current-main {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.icon {
-  font-size: 56px;
-}
-
-.temp {
-  font-size: 56px;
-  font-weight: 600;
-}
-
-.description {
-  margin: 4px 0 16px;
-  color: var(--muted);
-}
-
-.details {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin: 0;
-}
-
-.details dt {
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.details dd {
-  margin: 2px 0 0;
-  font-weight: 600;
-}
-
-#days {
+.suggestions {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-#days li {
-  display: grid;
-  grid-template-columns: 1fr auto auto auto;
-  align-items: center;
-  gap: 12px;
+.suggestions button {
+  display: block;
+  width: 100%;
+  padding: 9px 0;
+  font: inherit;
+  text-align: left;
+  color: #000;
+  background: none;
+  border: none;
+  border-bottom: 1px solid #000;
+  cursor: pointer;
+}
+
+.suggestions button:hover,
+.suggestions button:focus-visible {
+  color: #fff;
+  background: #000;
+  outline: none;
+}
+
+.status {
+  min-height: 1.3em;
+  margin: 12px 0 0;
+}
+
+.hint {
+  margin: 32px 0 12px;
+}
+
+/* Black-and-white map: the colour tiles are desaturated */
+.map {
+  height: 360px;
+  border: 1px solid #000;
+  background: #fff;
+  cursor: crosshair;
+}
+
+.map .leaflet-tile-pane {
+  filter: grayscale(1) contrast(1.08);
+}
+
+.map .leaflet-grab,
+.map .leaflet-interactive {
+  cursor: crosshair;
+}
+
+.map .leaflet-bar,
+.map .leaflet-bar a {
+  color: #000;
+  border-radius: 0;
+  border-color: #000;
+  box-shadow: none;
+}
+
+.map .leaflet-bar a {
+  font-family: inherit;
+}
+
+.map .leaflet-control-attribution {
+  font-family: inherit;
+  font-size: 10px;
+  color: #000;
+}
+
+.map .leaflet-control-attribution a {
+  color: inherit;
+}
+
+/* The only large text on the page: place and country */
+.place {
+  margin: 32px 0 24px;
+  font-size: clamp(40px, 10vw, 80px);
+  font-weight: 300;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+}
+
+.data {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.data th,
+.data td {
   padding: 10px 0;
-  border-top: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+  border-top: 1px solid #000;
 }
 
-#days li:first-child {
-  border-top: none;
+.data tr:last-child th,
+.data tr:last-child td {
+  border-bottom: 1px solid #000;
 }
 
-.day-rain {
-  font-size: 13px;
-  color: var(--muted);
+.data th {
+  width: 45%;
+  padding-right: 16px;
 }
 
-.day-min {
-  color: var(--muted);
+.data td {
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  min-height: 1.3em;
+  margin: 12px 0 0;
 }
 
 footer {
-  font-size: 13px;
-  text-align: center;
-  color: var(--muted);
+  margin-top: 32px;
+  font-size: 12px;
 }
 
 footer a {
-  color: var(--accent);
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 480px) {
+  body {
+    padding: 24px 16px 48px;
+  }
+
+  .search input {
+    font-size: 20px;
+  }
+
+  .data th {
+    width: 50%;
+  }
+
+  .map {
+    height: 300px;
+  }
 }

@@ -8,18 +8,28 @@ const SUGGEST_MIN_LENGTH = 2;
 const SUGGEST_COUNT = 5;
 
 const TITLE_WORDS = ["NOW,", "WARMING"];
+const COUNTDOWN_SECONDS = 20;
+const FADE_MS = 1200; // how long one page takes to fade away, and the next to fade in
 
+// The pages: 1 intro, then 2 pick (a place in the world) and result (its data, with the countdown),
+// then 3 locate (where is the user?) and result again (the user's own data)
 const introView = document.getElementById("intro-view");
 const introTitleEl = document.getElementById("intro-title");
 const startButton = document.getElementById("start-button");
 const appEl = document.getElementById("app");
-const startView = document.getElementById("start-view");
+const pickView = document.getElementById("pick-view");
+const locateView = document.getElementById("locate-view");
 const resultView = document.getElementById("result-view");
 const form = document.getElementById("search-form");
 const input = document.getElementById("city-input");
 const suggestionsEl = document.getElementById("suggestions");
 const statusEl = document.getElementById("status");
+const locateStatusEl = document.getElementById("locate-status");
 const backButton = document.getElementById("back");
+const countdownEl = document.getElementById("countdown");
+const countdownSecondsEl = document.getElementById("countdown-seconds");
+
+document.documentElement.style.setProperty("--fade", `${FADE_MS}ms`);
 const localTimeEl = document.getElementById("local-time");
 const planesCountEl = document.getElementById("planes-count");
 const planesUpdatedEl = document.getElementById("planes-updated");
@@ -33,9 +43,13 @@ let suggestToken = 0;
 let map = null;
 let marker = null;
 
+let currentView = "intro";
+
+// Messages go to the page that is showing: the map page or the "where are you" page
 function setStatus(message, isError = false) {
-  statusEl.textContent = message;
-  statusEl.classList.toggle("error", isError);
+  const element = currentView === "locate" ? locateStatusEl : statusEl;
+  element.textContent = message;
+  element.classList.toggle("error", isError);
 }
 
 async function fetchJson(url, params) {
@@ -283,26 +297,158 @@ async function loadNormal(city, weather) {
   }
 }
 
+// ── Sea temperature (nearest sea, and whether it is unusual) ──────────────────
+
+const NORMAL_PERIOD = "1991–2020";
+const seaDistanceEl = document.getElementById("sea-distance");
+const seaTempEl = document.getElementById("sea-temp");
+const seaNormalEl = document.getElementById("sea-normal");
+const seaCompareEl = document.getElementById("sea-compare");
+const seaNoteEl = document.getElementById("sea-note");
+let seaCity = null;
+
+function setSea(distance, temperature = "–", normal = "–", compare = "–", note = "") {
+  seaDistanceEl.textContent = distance;
+  seaTempEl.textContent = temperature;
+  seaNormalEl.textContent = normal;
+  seaCompareEl.textContent = compare;
+  seaNoteEl.textContent = note;
+}
+
+const tenth = (value) => Math.round(value * 10) / 10;
+
+// The server finds the nearest sea (it can be a thousand kilometres away), then in a second, slower step
+// works out the normal temperature for that spot and date. Same rule as for the air: inside the usual range
+// (mean ± one standard deviation) is normal, outside it is X degrees off, counted from the nearest edge.
+async function loadSea(city) {
+  seaCity = city;
+  setSea("looking for the sea…");
+  let haveTemperature = false;
+  try {
+    const response = await fetch(`api/sea?${new URLSearchParams({ lat: city.latitude, lon: city.longitude })}`);
+    if (!response.ok) throw new Error();
+    const sea = await response.json();
+    if (city !== seaCity) return;
+    if (!sea.found) {
+      setSea("none within about 2,500 km");
+      return;
+    }
+
+    const date = new Date(`${sea.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+    const temperature = tenth(sea.temperature);
+    setSea(
+      `${sea.distanceKm.toLocaleString("en-GB")} km away`,
+      `${temperature.toFixed(1)}°C`,
+      "calculating…",
+      "–",
+      `Daily average for ${date}, about a day behind (NOAA OISST), at the nearest sea point. “Normal” is the same date over ${NORMAL_PERIOD}.`,
+    );
+    haveTemperature = true;
+
+    const [, month, day] = sea.date.split("-").map(Number);
+    const normalResponse = await fetch(`api/sea-normal?${new URLSearchParams({ lat: sea.latitude, lon: sea.longitude, month, day })}`);
+    if (!normalResponse.ok) throw new Error();
+    const normal = await normalResponse.json();
+    if (city !== seaCity) return;
+
+    const low = tenth(normal.mean - normal.std);
+    const high = tenth(normal.mean + normal.std);
+    let compare = "normal for this date";
+    if (temperature > high) compare = `${tenth(temperature - high).toFixed(1)}°C warmer than normal`;
+    else if (temperature < low) compare = `${tenth(low - temperature).toFixed(1)}°C colder than normal`;
+
+    seaNormalEl.textContent = `${tenth(normal.mean).toFixed(1)}°C (usually ${low.toFixed(1)}°C to ${high.toFixed(1)}°C)`;
+    seaCompareEl.textContent = compare;
+  } catch {
+    if (city !== seaCity) return;
+    if (haveTemperature) {
+      seaNormalEl.textContent = "unavailable";
+    } else {
+      setSea("unavailable");
+    }
+  }
+}
+
+const VIEWS = { intro: introView, pick: pickView, result: resultView, locate: locateView };
+
 function showView(name) {
-  introView.hidden = name !== "intro";
+  currentView = name;
+  for (const [key, element] of Object.entries(VIEWS)) element.hidden = key !== name;
   appEl.hidden = name === "intro";
-  startView.hidden = name !== "start";
-  resultView.hidden = name !== "result";
   window.scrollTo(0, 0);
-  if (name === "start") map?.invalidateSize();
+  if (name === "pick") map?.invalidateSize();
+}
+
+// Fades the page that is showing away, then fades the next one in. With reduced motion it simply switches.
+function fadeTo(name) {
+  const leaving = VIEWS[currentView];
+  const entering = VIEWS[name];
+  const animate = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  leaving.classList.add("fade-out");
+  setTimeout(() => {
+    leaving.classList.remove("fade-out");
+    showView(name);
+    if (animate) {
+      entering.classList.add("fade-in");
+      entering.addEventListener("animationend", () => entering.classList.remove("fade-in"), { once: true });
+    }
+    if (name === "locate") input.focus();
+  }, animate ? FADE_MS : 0);
+}
+
+// ── Countdown: how long the data of the world stays before it is the user's turn ─
+
+let countdownTimer = null;
+
+function clearCountdown() {
+  clearInterval(countdownTimer);
+  countdownTimer = null;
+}
+
+function startCountdown() {
+  clearCountdown();
+  const endsAt = Date.now() + COUNTDOWN_SECONDS * 1000;
+  countdownEl.hidden = false;
+
+  const tick = () => {
+    const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+    countdownSecondsEl.textContent = remaining;
+    if (remaining === 0) {
+      clearCountdown();
+      fadeTo("locate");
+    }
+  };
+  tick();
+  countdownTimer = setInterval(tick, 250);
+}
+
+// stage "world": the place picked on the map page (countdown, then it is the user's turn)
+// stage "user": the place the user typed (no countdown)
+function showResult(stage) {
+  backButton.textContent = stage === "world" ? "← Choose another place" : "← Start over";
+  showView("result");
+  if (stage === "world") {
+    startCountdown();
+  } else {
+    clearCountdown();
+    countdownEl.hidden = true;
+  }
 }
 
 // Accepts a city or a promise of one
 async function openCity(cityOrPromise) {
+  const stage = currentView === "locate" ? "user" : "world";
   setStatus("Loading…");
   try {
     const city = await cityOrPromise;
     const [weather, air] = await Promise.all([fetchWeather(city), fetchAirQuality(city)]);
     renderCity(city, weather, air);
     loadNormal(city, weather);
+    loadSea(city);
     watchPlanes(city);
     setStatus("");
-    showView("result");
+    showResult(stage);
   } catch (error) {
     marker?.remove();
     const message = error instanceof TypeError ? "Can't reach the weather service." : error.message;
@@ -311,15 +457,17 @@ async function openCity(cityOrPromise) {
 }
 
 backButton.addEventListener("click", () => {
+  clearCountdown();
   clearTimeout(planesTimer);
   planesCity = null;
   normalCity = null;
+  seaCity = null;
   clockTimeZone = null;
   marker?.remove();
   input.value = "";
-  setStatus("");
-  showView("start");
-  input.focus();
+  statusEl.textContent = "";
+  locateStatusEl.textContent = "";
+  showView("pick");
 });
 
 // ── Planes ────────────────────────────────────────────────────────────────────
@@ -458,10 +606,90 @@ function buildTitle() {
 }
 
 startButton.addEventListener("click", () => {
-  showView("start");
-  input.focus();
+  stopSound();
+  showView("pick");
+});
+
+// ── Sound: the RNBO patch plays the title ─────────────────────────────────────
+
+// The patch (patchNowWarming.export.json, exported from Max/RNBO) has one inport, "in1". Every letter-hover
+// event sends it the index of the letter (0–10), so each letter can trigger its own source inside the patch.
+const PATCH_URL = "patchNowWarming.export.json";
+const PATCH_INPORT = "in1";
+const soundHintEl = document.getElementById("sound-hint");
+// The patch outputs full-scale audio, which is painfully loud on headphones: this is the page's master volume
+const MASTER_VOLUME = 0.25;
+
+// Created at once but suspended: browsers only let it start after a click (see unlockSound)
+const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+const masterGain = audioContext.createGain();
+masterGain.gain.value = MASTER_VOLUME;
+masterGain.connect(audioContext.destination);
+let rnboDevice = null;
+
+function loadRnboScript(version) {
+  return new Promise((resolve, reject) => {
+    if (/^\d+\.\d+\.\d+-dev$/.test(version)) {
+      reject(new Error("The patch was exported with a debug version of RNBO"));
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = `https://c74-public.nyc3.digitaloceanspaces.com/rnbo/${encodeURIComponent(version)}/rnbo.min.js`;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error(`Could not load rnbo.js ${version}`));
+    document.body.append(script);
+  });
+}
+
+async function setupSound() {
+  try {
+    const patcher = await (await fetch(PATCH_URL)).json();
+    if (!window.RNBO) await loadRnboScript(patcher.desc.meta.rnboversion);
+    rnboDevice = await RNBO.createDevice({ context: audioContext, patcher });
+    rnboDevice.node.connect(masterGain);
+  } catch (error) {
+    // The page works without sound
+    console.warn("Sound is unavailable:", error);
+    soundHintEl.hidden = true;
+  }
+}
+
+function updateSoundHint() {
+  soundHintEl.hidden = audioContext.state === "running" || !introView || introView.hidden;
+}
+
+// Hovering is not a click, so the sound can only start after the first click or key press anywhere on the page
+const unlockController = new AbortController();
+function unlockSound() {
+  audioContext.resume().then(updateSoundHint);
+}
+document.addEventListener("pointerdown", unlockSound, { once: true, capture: true, signal: unlockController.signal });
+document.addEventListener("keydown", unlockSound, { once: true, capture: true, signal: unlockController.signal });
+audioContext.addEventListener("statechange", updateSoundHint);
+
+// Clicking "start" switches the sound off for good (until the page is reloaded): a short fade-out so it doesn't
+// click, then the audio is suspended, and the unlock listeners are removed so typing a city can't wake it up again
+const FADE_OUT_SECONDS = 0.2;
+let soundOff = false;
+function stopSound() {
+  soundOff = true;
+  unlockController.abort();
+
+  const now = audioContext.currentTime;
+  masterGain.gain.cancelScheduledValues(now);
+  masterGain.gain.setValueAtTime(masterGain.gain.value, now);
+  masterGain.gain.linearRampToValueAtTime(0, now + FADE_OUT_SECONDS);
+  setTimeout(() => audioContext.suspend(), FADE_OUT_SECONDS * 1000 + 100);
+}
+
+// Nothing is sent while the sound is locked, so the first hovers don't pile up and burst out at the first click
+document.addEventListener("letter-hover", (event) => {
+  if (soundOff || !rnboDevice || audioContext.state !== "running") return;
+  rnboDevice.scheduleEvent(new RNBO.MessageEvent(RNBO.TimeNow, PATCH_INPORT, [event.detail.index]));
 });
 
 buildTitle();
 initMap();
 loadExtremes();
+setupSound();
+updateSoundHint();

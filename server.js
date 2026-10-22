@@ -64,6 +64,9 @@ const STATIC_FILES = {
   "/index.html": ["index.html", "text/html"],
   "/style.css": ["style.css", "text/css"],
   "/app.js": ["app.js", "text/javascript"],
+  // the RNBO patch that plays the title ("Now, Warming") and the data files it needs
+  "/patchNowWarming.export.json": ["patchNowWarming.export.json", "application/json"],
+  "/dependencies.json": ["dependencies.json", "application/json"],
 };
 
 function planesRequest(lat, lon) {
@@ -390,6 +393,154 @@ async function getAnomalies() {
   return data;
 }
 
+// ── Sea temperature ───────────────────────────────────────────────────────────
+
+// Open-Meteo has the temperature of the sea right now, but only within ~25 km of the coast and with no history
+// before 2023, so there is nothing to call "normal". NOAA's OISST (daily sea surface temperature on a 0.25°
+// grid, 1981 to now, land cells are empty) has both: we use it to find the nearest sea, read its temperature
+// from the near-real-time version (one day behind) and compute the normal from the final version.
+const ERDDAP_URL = "https://coastwatch.pfeg.noaa.gov/erddap/griddap";
+const SST_FINAL = "ncdcOisst21Agg_LonPM180"; // 1981 until about two weeks ago
+const SST_NEAR_REAL_TIME = "ncdcOisst21NrtAgg_LonPM180"; // until yesterday
+const SEA_SEARCH_DEGREES = [3, 10, 25]; // half-widths of the boxes searched around the place, smallest first
+const SEA_NORMAL_CONCURRENCY = 4;
+const SEA_NORMAL_MIN_YEARS = 20;
+const seaCache = new Map();
+const seaNormalsCache = new Map();
+let latestSeaDay = null;
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+function distanceKm(lat1, lon1, lat2, lon2) {
+  const radians = Math.PI / 180;
+  const a = Math.sin(((lat2 - lat1) * radians) / 2) ** 2
+    + Math.cos(lat1 * radians) * Math.cos(lat2 * radians) * Math.sin(((lon2 - lon1) * radians) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(a));
+}
+
+// The NOAA server now and then answers 5xx or drops a connection: try up to three times before giving up
+async function fetchErddap(dataset, query) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(`${ERDDAP_URL}/${dataset}.json?${query}`, { signal: AbortSignal.timeout(30000) });
+      if (response.ok) return (await response.json()).table.rows; // [time, zlev, latitude, longitude, sst]
+      if (response.status < 500) throw Object.assign(new Error(`NOAA ERDDAP responded with error ${response.status}`), { final: true });
+      throw new Error(`NOAA ERDDAP responded with error ${response.status}`);
+    } catch (error) {
+      if (error.final || attempt >= 3) throw error;
+      await sleep(800 * attempt);
+    }
+  }
+}
+
+async function latestSeaDate() {
+  if (latestSeaDay && Date.now() - latestSeaDay.at < 30 * 60 * 1000) return latestSeaDay.date;
+  const rows = await fetchErddap(SST_NEAR_REAL_TIME, "time[(last)]");
+  latestSeaDay = { at: Date.now(), date: rows[0][0].slice(0, 10) };
+  return latestSeaDay.date;
+}
+
+// Searches boxes of growing size for sea cells; a hit only counts once it is closer than the box's inscribed
+// circle (otherwise a nearer sea just outside the box could be missed), except in the largest box
+async function computeNearestSea(lat, lon) {
+  const date = await latestSeaDate();
+  for (const [i, degrees] of SEA_SEARCH_DEGREES.entries()) {
+    const latitudes = `(${clamp(lat - degrees, -89.875, 89.875)}):1:(${clamp(lat + degrees, -89.875, 89.875)})`;
+    const longitudes = `(${clamp(lon - degrees, -179.875, 179.875)}):1:(${clamp(lon + degrees, -179.875, 179.875)})`;
+    const rows = await fetchErddap(SST_NEAR_REAL_TIME, `sst[(${date}T12:00:00Z):1:(${date}T12:00:00Z)][(0.0):1:(0.0)][${latitudes}][${longitudes}]`);
+
+    let best = null;
+    for (const [, , cellLat, cellLon, sst] of rows) {
+      if (sst == null) continue;
+      const km = distanceKm(lat, lon, cellLat, cellLon);
+      if (!best || km < best.km) best = { latitude: cellLat, longitude: cellLon, km, temperature: sst };
+    }
+    const reach = degrees * 111 * Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+    if (best && (best.km <= reach || i === SEA_SEARCH_DEGREES.length - 1)) {
+      return {
+        found: true,
+        date,
+        latitude: best.latitude,
+        longitude: best.longitude,
+        distanceKm: Math.round(best.km),
+        temperature: round(best.temperature, 2),
+      };
+    }
+  }
+  return { found: false, date };
+}
+
+// Cached per ~25 km square and day; failed lookups are not cached
+function nearestSea(lat, lon) {
+  const key = `${Math.round(lat * 4) / 4},${Math.round(lon * 4) / 4},${latestSeaDay?.date}`;
+  if (!seaCache.has(key)) {
+    const promise = computeNearestSea(lat, lon);
+    seaCache.set(key, promise);
+    promise.catch(() => seaCache.delete(key));
+  }
+  return seaCache.get(key);
+}
+
+// Normal sea temperature for one grid cell: the mean over 1991–2020 within +/- 7 days of the date, and its
+// usual spread. The spread is the year-to-year variation for each day of the window (not the seasonal change
+// across the window), so spring and autumn don't get an inflated "usual range".
+async function computeSeaNormal(lat, lon, month, day) {
+  const years = Array.from({ length: NORMAL_LAST_YEAR - NORMAL_FIRST_YEAR + 1 }, (_, i) => NORMAL_FIRST_YEAR + i);
+  const windowLength = 2 * NORMAL_WINDOW_DAYS + 1;
+  const perDay = Array.from({ length: windowLength }, () => ({ sum: 0, squares: 0, count: 0 }));
+  let yearsUsed = 0;
+  let next = 0;
+
+  async function worker() {
+    while (next < years.length) {
+      const year = years[next++];
+      try {
+        const start = Date.UTC(year, month - 1, day - NORMAL_WINDOW_DAYS);
+        const end = Date.UTC(year, month - 1, day + NORMAL_WINDOW_DAYS);
+        const rows = await fetchErddap(
+          SST_FINAL,
+          `sst[(${isoDate(start)}T12:00:00Z):1:(${isoDate(end)}T12:00:00Z)][(0.0):1:(0.0)][(${lat}):1:(${lat})][(${lon}):1:(${lon})]`,
+        );
+        let used = false;
+        for (const [time, , , , sst] of rows) {
+          if (sst == null) continue;
+          const bucket = perDay[Math.round((Date.parse(time) - start - 12 * 3600 * 1000) / DAY_MS)];
+          if (!bucket) continue;
+          bucket.sum += sst;
+          bucket.squares += sst * sst;
+          bucket.count++;
+          used = true;
+        }
+        if (used) yearsUsed++;
+      } catch (error) {
+        console.error(error.message);
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: SEA_NORMAL_CONCURRENCY }, worker));
+
+  const total = perDay.reduce((n, d) => n + d.count, 0);
+  if (yearsUsed < SEA_NORMAL_MIN_YEARS || !total) throw new Error("Not enough sea temperature data");
+  const withinDayVariance = perDay.reduce((v, d) => v + (d.count ? d.squares - d.sum ** 2 / d.count : 0), 0) / total;
+  return {
+    mean: perDay.reduce((s, d) => s + d.sum, 0) / total,
+    std: Math.sqrt(Math.max(0, withinDayVariance)),
+    years: yearsUsed,
+    firstYear: NORMAL_FIRST_YEAR,
+    lastYear: NORMAL_LAST_YEAR,
+  };
+}
+
+function seaNormal(lat, lon, month, day) {
+  const key = `${lat},${lon},${month}-${day}`;
+  if (!seaNormalsCache.has(key)) {
+    const promise = computeSeaNormal(lat, lon, month, day);
+    seaNormalsCache.set(key, promise);
+    promise.catch(() => seaNormalsCache.delete(key));
+  }
+  return seaNormalsCache.get(key);
+}
+
 // ── HTTP server ───────────────────────────────────────────────────────────────
 
 function sendJson(res, status, body) {
@@ -422,6 +573,39 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       console.error(error.message);
       return sendJson(res, 502, { error: "Could not compute the unusual weather list." });
+    }
+  }
+
+  if (url.pathname === "/api/sea") {
+    const [lat, lon] = ["lat", "lon"].map((name) => Number(url.searchParams.get(name)));
+    const valid = url.searchParams.has("lat") && url.searchParams.has("lon") && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    if (!valid) {
+      return sendJson(res, 400, { error: "Provide a valid lat and lon." });
+    }
+    try {
+      await latestSeaDate(); // so the cache key knows the day
+      return sendJson(res, 200, await nearestSea(lat, lon));
+    } catch (error) {
+      console.error(error.message);
+      return sendJson(res, 502, { error: "Could not find the nearest sea." });
+    }
+  }
+
+  if (url.pathname === "/api/sea-normal") {
+    const names = ["lat", "lon", "month", "day"];
+    const [lat, lon, month, day] = names.map((name) => Number(url.searchParams.get(name)));
+    const valid = names.every((name) => url.searchParams.has(name))
+      && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+      && Number.isInteger(month) && month >= 1 && month <= 12
+      && Number.isInteger(day) && day >= 1 && day <= 31;
+    if (!valid) {
+      return sendJson(res, 400, { error: "Provide a valid lat, lon, month and day." });
+    }
+    try {
+      return sendJson(res, 200, await seaNormal(lat, lon, month, day));
+    } catch (error) {
+      console.error(error.message);
+      return sendJson(res, 502, { error: "Could not compute the normal sea temperature." });
     }
   }
 

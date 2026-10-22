@@ -15,36 +15,55 @@
   <section id="intro-view" class="intro">
     <h1 id="intro-title" class="intro-title" aria-label="Now, warming"></h1>
     <button type="button" id="start-button" class="link start">start <span aria-hidden="true">→</span></button>
+    <!-- Browsers only allow sound after a click; app.js hides this once the sound is on -->
+    <p id="sound-hint" class="sound-hint" hidden>click once to turn the sound on</p>
   </section>
 
   <main id="app" class="app" hidden>
-    <!-- Start page: only a place to type, plus a map to click -->
-    <section id="start-view">
+    <!-- Page 2: choose a place somewhere in the world, from the map or from the places with unusual weather.
+         Its data is shown on the result page below, with a 20 second countdown. -->
+    <section id="pick-view">
       <h1>Weather</h1>
 
+      <p id="status" class="status" role="status"></p>
+
+      <!-- The map and, beside it, a short list of places with unusual weather right now -->
+      <div class="pick">
+        <div>
+          <p class="hint">Click anywhere on the map</p>
+          <div id="map" class="map"></div>
+        </div>
+
+        <!-- Filled in by app.js -->
+        <section id="extremes" class="extremes">
+          <p class="hint">Or pick a place with unusual weather right now</p>
+          <p id="extremes-status" class="extremes-status" role="status"></p>
+          <ul id="extremes-list" class="extremes-list" hidden></ul>
+          <p class="note">How far the temperature right now is outside the usual 1991–2020 range for that city's local time of day, out of about 85 big cities.</p>
+        </section>
+      </div>
+    </section>
+
+    <!-- Page 3: when the countdown ends the world fades away and this fades in: where is the user? -->
+    <section id="locate-view" hidden>
+      <h2 class="place">Where are you now?</h2>
+
       <form id="search-form" class="search" autocomplete="off">
-        <input id="city-input" type="text" placeholder="Type a city" autocomplete="off" spellcheck="false" lang="en" required>
+        <input id="city-input" type="text" placeholder="Type your city" autocomplete="off" spellcheck="false" lang="en" required>
         <button type="submit">Search</button>
       </form>
       <ul id="suggestions" class="suggestions" hidden></ul>
 
-      <p id="status" class="status" role="status"></p>
-
-      <p class="hint">Or click anywhere on the map</p>
-      <div id="map" class="map"></div>
-
-      <!-- Where it is unusually hot or cold right now (filled in by app.js) -->
-      <section id="extremes" class="extremes">
-        <p class="hint">Or pick a place with unusual weather right now</p>
-        <p id="extremes-status" class="status"></p>
-        <ul id="extremes-list" class="extremes-list" hidden></ul>
-        <p class="note">How far the temperature right now is outside the usual 1991–2020 range for that city's local time of day, out of about 85 big cities.</p>
-      </section>
+      <p id="locate-status" class="status" role="status"></p>
     </section>
 
-    <!-- Result page -->
+    <!-- Result page: the data of a place. First for the place chosen in the world (with the countdown),
+         later for the place where the user is (without it) -->
     <section id="result-view" hidden>
-      <button type="button" id="back" class="link">← New search</button>
+      <div class="result-top">
+        <button type="button" id="back" class="link">← Choose another place</button>
+        <p id="countdown" class="countdown" hidden>Your turn in <span id="countdown-seconds" class="countdown-seconds">20</span> s</p>
+      </div>
 
       <h2 id="place" class="place"></h2>
 
@@ -70,6 +89,16 @@
           </dl>
         </section>
 
+        <section class="column" aria-label="Nearest sea">
+          <dl>
+            <div><dt>Nearest sea</dt><dd id="sea-distance">–</dd></div>
+            <div><dt>Sea temperature</dt><dd id="sea-temp">–</dd></div>
+            <div><dt>Normal for this date</dt><dd id="sea-normal">–</dd></div>
+            <div><dt>Compared to normal</dt><dd id="sea-compare">–</dd></div>
+          </dl>
+          <p id="sea-note" class="column-note"></p>
+        </section>
+
         <section class="column" aria-label="Planes">
           <dl>
             <div><dt>Planes in the air</dt><dd id="planes-count">–</dd></div>
@@ -83,7 +112,7 @@
       <p id="normal-note" class="footnote"></p>
     </section>
 
-    <footer>Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></footer>
+    <footer>Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, <a href="https://www.ncei.noaa.gov/products/optimum-interpolation-sst" target="_blank" rel="noopener">NOAA OISST</a> (sea temperature)</footer>
   </main>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>

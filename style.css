@@ -31,7 +31,7 @@ body {
 }
 
 .app {
-  max-width: 640px;
+  max-width: 760px;
   margin: 0 auto;
 }
 
@@ -75,6 +75,29 @@ h1 {
 /* Hover: the letter turns white, i.e. disappears, instantly (this is also where the sound will be triggered) */
 .letter-live:hover {
   color: #fff;
+}
+
+.sound-hint {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  margin: 0;
+  font-size: 12px;
+  color: #000;
+  animation: blink 1.2s steps(1, end) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* People who ask their system for less motion get a steady hint */
+@media (prefers-reduced-motion: reduce) {
+  .sound-hint {
+    animation: none;
+  }
 }
 
 .start {
@@ -175,21 +198,36 @@ h1 {
   margin: 32px 0 12px;
 }
 
-/* Hot / cold lists */
-.extremes {
-  margin-top: 8px;
+/* The map with the list of unusual places beside it (the list stacks under the map on phones) */
+.pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 230px;
+  gap: 24px;
+  align-items: start;
+}
+
+.extremes-status {
+  margin: 0;
+}
+
+.extremes-status:empty {
+  display: none;
 }
 
 .extremes-list {
-  margin: 8px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.extremes-list button span:last-child {
+  font-size: 12px;
+}
+
 .extremes-list button {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 2px;
   width: 100%;
   padding: 9px 12px;
   font: inherit;
@@ -254,6 +292,61 @@ h1 {
   color: inherit;
 }
 
+/* Fading between the pages (--fade is set from FADE_MS in app.js) */
+.fade-out {
+  animation: fade-out var(--fade, 1200ms) ease forwards;
+  pointer-events: none;
+}
+
+.fade-in {
+  animation: fade-in var(--fade, 1200ms) ease forwards;
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-out,
+  .fade-in {
+    animation: none;
+  }
+}
+
+/* The back link on the left and the countdown on the right */
+.result-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+}
+
+.countdown {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.countdown-seconds {
+  display: inline-block;
+  min-width: 1.4em;
+  margin: 0 2px;
+  font-size: 34px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The only large text on the page: place and country */
 .place {
   margin: 32px 0 24px;
@@ -279,15 +372,18 @@ h1 {
   font-variant-numeric: tabular-nums;
 }
 
-/* Three boxed columns side by side: weather, air quality, planes */
+/* Four boxed columns side by side: weather, air quality, nearest sea, planes. The lines between them are the
+   1px gaps showing the black background, so they stay right when the columns wrap into two rows */
 .columns {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: #000;
   border: 1px solid #000;
 }
 
-.column + .column {
-  border-left: 1px solid #000;
+.column {
+  background: #fff;
 }
 
 .column dl {
@@ -364,14 +460,20 @@ footer a {
   }
 }
 
-/* Phones: the columns stack */
-@media (max-width: 560px) {
+/* Narrower screens: the four columns wrap into two rows of two */
+@media (max-width: 720px) {
   .columns {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Phones: the columns stack, and the list goes under the map */
+@media (max-width: 560px) {
+  .pick {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .column + .column {
-    border-left: 0;
-    border-top: 1px solid #000;
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

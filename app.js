@@ -244,8 +244,6 @@ function renderCity(city, weather, air) {
   document.getElementById("humidity").textContent = `${current.relative_humidity_2m}%`;
   document.getElementById("wind").textContent = `${Math.round(current.wind_speed_10m)} km/h`;
   renderAirQuality(air);
-  // the sound follows the place on screen; the deviation from normal and the plane count arrive a moment later
-  setSoundData({ temperature: current.temperature_2m, humidity: current.relative_humidity_2m, wind: current.wind_speed_10m, deviation: 0 });
 
   clockTimeZone = city.timezone ?? weather.timezone;
   updateClock();
@@ -288,7 +286,6 @@ async function loadNormal(city, weather) {
     let compare = "normal for this hour";
     if (temp > high) compare = `${temp - high}°C warmer than normal`;
     else if (temp < low) compare = `${low - temp}°C colder than normal`;
-    setSoundData({ deviation: temp > high ? temp - high : temp < low ? temp - low : 0 });
 
     setNormal(
       `${Math.round(normal.mean)}°C (usually ${low}°C to ${high}°C)`,
@@ -328,7 +325,7 @@ async function loadSea(city) {
   setSea("looking for the sea…");
   let haveTemperature = false;
   try {
-    const response = await fetch(`api/sea?${new URLSearchParams({ lat: city.latitude, lon: city.longitude })}`);
+    const response = await fetch(`api/sea?${new URLSearchParams({ lat: city.latitude, lon: city.longitude })}`, { signal: AbortSignal.timeout(25000) });
     if (!response.ok) throw new Error();
     const sea = await response.json();
     if (city !== seaCity) return;
@@ -349,7 +346,7 @@ async function loadSea(city) {
     haveTemperature = true;
 
     const [, month, day] = sea.date.split("-").map(Number);
-    const normalResponse = await fetch(`api/sea-normal?${new URLSearchParams({ lat: sea.latitude, lon: sea.longitude, month, day })}`);
+    const normalResponse = await fetch(`api/sea-normal?${new URLSearchParams({ lat: sea.latitude, lon: sea.longitude, month, day })}`, { signal: AbortSignal.timeout(60000) });
     if (!normalResponse.ok) throw new Error();
     const normal = await normalResponse.json();
     if (city !== seaCity) return;
@@ -419,6 +416,7 @@ function startCountdown() {
     countdownSecondsEl.textContent = remaining;
     if (remaining === 0) {
       clearCountdown();
+      hideDataSound(FADE_MS / 1000); // the sound fades away together with the data
       fadeTo("locate");
     }
   };
@@ -461,6 +459,7 @@ async function openCity(cityOrPromise) {
 
 backButton.addEventListener("click", () => {
   clearCountdown();
+  hideDataSound(0.2);
   clearTimeout(planesTimer);
   planesCity = null;
   normalCity = null;
@@ -494,7 +493,10 @@ async function updatePlanes(city) {
     if (!response.ok) throw new Error();
     const planes = await response.json();
     if (city !== planesCity) return;
-    setSoundData({ planes: planes.count });
+    // The plane count is what plays the synth. The sound fades in when the first count of this place arrives (so
+    // that the sound of the previous place is not heard on the new page)
+    setPlaneCount(planes.count);
+    showDataSound();
     setPlanes(
       planes.count,
       new Date().toLocaleTimeString("en-GB"),
@@ -557,7 +559,6 @@ async function loadExtremes() {
       extremesStatusEl.textContent = "";
       renderExtremes(data.unusual);
       extremesListEl.hidden = false;
-      if (data.unusual.length) sonifyWorld(data.unusual[0]);
     } else if (data.status === "computing") {
       extremesStatusEl.textContent = `Working out what is normal for each city… ${data.done}/${data.total} (a few minutes, only now and then)`;
       setTimeout(loadExtremes, EXTREMES_POLL_MS);
@@ -574,7 +575,8 @@ async function loadExtremes() {
 // ── Intro ─────────────────────────────────────────────────────────────────────
 
 // Every letter and the comma of the title fire a "letter-hover" event on the document when the pointer enters them.
-// This is the hook for the synth: document.addEventListener("letter-hover", (e) => { ... })
+// Nothing listens to it at the moment (the synth is played by the plane count only), but it is there to be used:
+// document.addEventListener("letter-hover", (e) => { ... })
 //   e.detail = { char: "W", index: 2, element }   (index: N0 O1 W2 ,3 W4 A5 R6 M7 I8 N9 G10; the space is skipped)
 function buildTitle() {
   let letterIndex = 0;
@@ -611,49 +613,37 @@ function buildTitle() {
 }
 
 startButton.addEventListener("click", () => {
-  stopSound();
   showView("pick");
 });
 
-// ── Sound: the RNBO patch plays the title ─────────────────────────────────────
+// ── Sound ─────────────────────────────────────────────────────────────────────
 
-// The patch (airsynth261025.export.json, exported from Max/RNBO) is a polyphonic synth with no inports. It is played
-// with MIDI notes: every letter of the title plays its own note, so each letter is its own sound. Its parameters
-// ("temperature", "humidity", "windspeed", "tempdeviation", "planecount", all 0–1) are fed with weather data.
-// Opening the page with ?patch=synth loads the earlier export from synth/ instead (it makes sound, but it has no
-// data parameters and its level runs away while it plays, see LEVELING below). At the moment, airsynth is silent.
-const PATCH_URL = new URLSearchParams(location.search).get("patch") === "synth" ? "synth/patch.export.json" : "airsynth261025.export.json";
-const soundHintEl = document.getElementById("sound-hint");
+// Two RNBO patches exported from Max (the folder 261025) make the sound. The page feeds the first with data and
+// connects the two:
+//
+//   number of planes ──▶ MIDIControl (inlet in1) ──▶ MIDI bytes (outlet out1) ──▶ AirSynth (MIDI inlet) ──▶ speakers
+//
+// MIDIControl turns the plane count into a sequence of MIDI notes. It sends them out of "out1" as a stream of single
+// bytes (144 47 50 means: note on, note 47, velocity 50; 144 47 0 switches note 47 off), so the page puts the bytes
+// back together into MIDI messages and plays them on AirSynth. The plane count (the number in the "Planes in the air"
+// box) is the only data that goes in. The sound is heard on the pages of data and fades away with them.
+// Opening the page with ?debug shows what goes in and out of the patches.
+const PATCH_URLS = { control: "261025/MIDIControl_261025.export.json", synth: "261025/AirSynth_261025_3.export.json" };
 
-// The patch starts with every parameter at 0 (silent): these are the values from the synth/index.html test page
-const PATCH_DEFAULTS = { amount: 200, ratio: 2, attack: 22, decay: 400, sustain: 0.5, release: 300, velocity: 100 };
+// AirSynth starts with all its parameters at 0, which is silent: these are the values from the earlier test page
+const SYNTH_DEFAULTS = { amount: 200, ratio: 2, attack: 22, decay: 400, sustain: 0.5, release: 300, velocity: 100 };
 
-// The loudness of the patches is not under control. The earlier export starts at a peak of about 0.007 and, while it
-// sounds, grows by about 40 dB (to 0.4–0.8) in six seconds or so, and the newer one is not heard yet. So the output
-// goes through a heavy compressor (everything above -40 dB is squeezed into a narrow band; the browser adds make-up
-// gain for it), then the volume below, and finally a soft ceiling that the signal cannot get past.
+// The loudness of AirSynth is not under control. It starts at a peak of about 0.007 and, while notes sound, its level
+// grows by itself (by tens of decibels in a few seconds). So the output goes through a heavy compressor (everything
+// above -40 dB is squeezed into a narrow band; the browser adds make-up gain for it), then the volume below, and
+// finally a soft ceiling that the signal cannot get past.
 // Set LEVELING to false to hear the patch exactly as it is (a patch that is really under control wants that).
 const LEVELING = true;
 const LEVELER = { threshold: -40, knee: 0, ratio: 20, attack: 0.003, release: 0.15 };
 const MASTER_VOLUME = 1.5;
 const CEILING = 0.7;
 
-// Letters → notes: the 11 letters (and the comma) climb a minor scale from C3, so NOW, WARMING rises as it is read
-const NOTE_ROOT = 48;
-const NOTE_SCALE = [0, 2, 3, 5, 7, 8, 10];
-const NOTE_VELOCITY = 100;
-const NOTE_LENGTH_MS = 700;
-
-// Data → patch parameters. Each value is squeezed into 0–1 between these limits (and clamped)
-const SOUND_RANGES = {
-  temperature: [-30, 50], // °C
-  humidity: [0, 100], // %
-  windspeed: [0, 100], // km/h
-  tempdeviation: [0, 10], // °C outside the usual range for this hour (the sign is dropped: 0 = normal)
-};
-const PLANES_FOR_FULL_SCALE = 600; // planes within ~460 km; counted on a log scale, so 10 → 40 matters as much as 100 → 400
-
-// Created at once but suspended: browsers only let it start after a click (see unlockSound)
+// Created at once but suspended: browsers only let it start after a click (the one on "start" is the first)
 const audioContext = new (window.AudioContext || window.webkitAudioContext)();
 const leveler = audioContext.createDynamicsCompressor();
 for (const [name, value] of Object.entries(LEVELER)) leveler[name].value = value; // they are AudioParams
@@ -663,35 +653,21 @@ masterGain.gain.value = MASTER_VOLUME;
 const ceiling = audioContext.createWaveShaper();
 ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => CEILING * Math.tanh((-1 + (2 * i) / 2048) / CEILING));
 ceiling.oversample = "2x";
-leveler.connect(masterGain);
+// Fades the sound in and out between pages. It is silent until the first plane count of a page of data has arrived.
+const fadeGain = audioContext.createGain();
+fadeGain.gain.value = 0;
+leveler.connect(fadeGain);
+fadeGain.connect(masterGain);
 masterGain.connect(ceiling);
 ceiling.connect(audioContext.destination);
-let rnboDevice = null;
-const patchOutput = LEVELING ? leveler : masterGain; // where the patch is plugged in
-let soundParams = {}; // the latest normalised values, kept so they can be applied once the patch has loaded
+const synthOutput = LEVELING ? leveler : fadeGain; // where AirSynth is plugged in
 
-const clamp01 = (value) => Math.min(1, Math.max(0, value));
-const scaleTo01 = (value, [min, max]) => clamp01((value - min) / (max - min));
-
-function applySoundParams() {
-  if (!rnboDevice) return;
-  for (const [id, value] of Object.entries(soundParams)) {
-    const parameter = rnboDevice.parametersById.get(id);
-    if (parameter) parameter.value = value;
-  }
-}
-
-// Takes whichever of the five data points are known: { temperature, humidity, wind, deviation, planes }
-function setSoundData({ temperature, humidity, wind, deviation, planes }) {
-  const next = {};
-  if (temperature != null) next.temperature = scaleTo01(temperature, SOUND_RANGES.temperature);
-  if (humidity != null) next.humidity = scaleTo01(humidity, SOUND_RANGES.humidity);
-  if (wind != null) next.windspeed = scaleTo01(wind, SOUND_RANGES.windspeed);
-  if (deviation != null) next.tempdeviation = scaleTo01(Math.abs(deviation), SOUND_RANGES.tempdeviation);
-  if (planes != null) next.planecount = clamp01(Math.log1p(planes) / Math.log1p(PLANES_FOR_FULL_SCALE));
-  Object.assign(soundParams, next);
-  applySoundParams();
-}
+let controlDevice = null; // MIDIControl
+let synthDevice = null; // AirSynth
+let planeCount = null; // the latest plane count, kept so that it can be sent once MIDIControl has loaded
+let sentPlaneCount = null;
+let midiBytes = []; // the MIDI message that is being put together from the bytes of "out1"
+const midiStats = { bytes: 0, messages: 0, last: "–" }; // for the ?debug panel
 
 function loadRnboScript(version) {
   return new Promise((resolve, reject) => {
@@ -709,77 +685,131 @@ function loadRnboScript(version) {
 
 async function setupSound() {
   try {
-    const patcher = await (await fetch(PATCH_URL)).json();
-    if (!window.RNBO) await loadRnboScript(patcher.desc.meta.rnboversion);
-    rnboDevice = await RNBO.createDevice({ context: audioContext, patcher });
-    rnboDevice.node.connect(patchOutput);
-    for (const [id, value] of Object.entries(PATCH_DEFAULTS)) {
-      const parameter = rnboDevice.parametersById.get(id);
+    const [controlPatcher, synthPatcher] = await Promise.all(
+      Object.values(PATCH_URLS).map((url) => fetch(url).then((response) => response.json())),
+    );
+    if (!window.RNBO) await loadRnboScript(synthPatcher.desc.meta.rnboversion);
+    [controlDevice, synthDevice] = await Promise.all([
+      RNBO.createDevice({ context: audioContext, patcher: controlPatcher }),
+      RNBO.createDevice({ context: audioContext, patcher: synthPatcher }),
+    ]);
+
+    synthDevice.node.connect(synthOutput);
+    for (const [id, value] of Object.entries(SYNTH_DEFAULTS)) {
+      const parameter = synthDevice.parametersById.get(id);
       if (parameter) parameter.value = value;
     }
-    applySoundParams(); // data that arrived while the patch was loading
+    controlDevice.messageEvent.subscribe(receiveFromControl);
+    sendPlaneCount(); // a count that arrived while the patches were loading
   } catch (error) {
     // The page works without sound
     console.warn("Sound is unavailable:", error);
-    soundHintEl.hidden = true;
   }
 }
 
-function updateSoundHint() {
-  soundHintEl.hidden = audioContext.state === "running" || !introView || introView.hidden;
-}
-
-// Hovering is not a click, so the sound can only start after the first click or key press anywhere on the page
-const unlockController = new AbortController();
+// Browsers only start audio after a click or a key press; "start" is the first one on this page
 function unlockSound() {
-  audioContext.resume().then(updateSoundHint);
+  audioContext.resume();
 }
-document.addEventListener("pointerdown", unlockSound, { once: true, capture: true, signal: unlockController.signal });
-document.addEventListener("keydown", unlockSound, { once: true, capture: true, signal: unlockController.signal });
-audioContext.addEventListener("statechange", updateSoundHint);
+document.addEventListener("pointerdown", unlockSound, { once: true, capture: true });
+document.addEventListener("keydown", unlockSound, { once: true, capture: true });
 
-// Clicking "start" switches the sound off for good (until the page is reloaded): a short fade-out so it doesn't
-// click, then the audio is suspended, and the unlock listeners are removed so typing a city can't wake it up again
-const FADE_OUT_SECONDS = 0.2;
-let soundOff = false;
-function stopSound() {
-  soundOff = true;
-  unlockController.abort();
+// The plane count of the place on screen goes into MIDIControl's inlet in1 (and only when it changes)
+function setPlaneCount(count) {
+  planeCount = count;
+  sendPlaneCount();
+}
 
+function sendPlaneCount() {
+  if (!controlDevice || planeCount === null || planeCount === sentPlaneCount) return;
+  controlDevice.scheduleEvent(new RNBO.MessageEvent(RNBO.TimeNow, "in1", [planeCount]));
+  sentPlaneCount = planeCount;
+}
+
+// Everything MIDIControl sends out arrives here; the bytes of "out1" are put back together into MIDI messages
+function receiveFromControl(event) {
+  if (event.tag !== "out1") return; // it also prints "valout" and "bangout" (its own debugging)
+  for (const value of [event.payload].flat()) receiveMidiByte(value);
+}
+
+function receiveMidiByte(byte) {
+  midiStats.bytes++;
+  if (byte >= 0x80) midiBytes = [byte]; // a status byte starts a new message
+  else if (midiBytes.length) midiBytes.push(byte); // data bytes complete it (the status stays: running status)
+  else return;
+
+  const status = midiBytes[0];
+  const length = status >= 0xc0 && status < 0xe0 ? 2 : 3; // program change and channel pressure have one data byte
+  if (midiBytes.length < length) return;
+
+  // RNBO takes milliseconds on the audio clock; the message plays as soon as it arrives
+  synthDevice.scheduleEvent(new RNBO.MIDIEvent(audioContext.currentTime * 1000, 0, midiBytes));
+  midiStats.messages++;
+  midiStats.last = midiBytes.join(" ");
+  midiBytes = [status];
+}
+
+function fadeSound(target, seconds) {
   const now = audioContext.currentTime;
-  masterGain.gain.cancelScheduledValues(now);
-  masterGain.gain.setValueAtTime(masterGain.gain.value, now);
-  masterGain.gain.linearRampToValueAtTime(0, now + FADE_OUT_SECONDS);
-  setTimeout(() => audioContext.suspend(), FADE_OUT_SECONDS * 1000 + 100);
+  fadeGain.gain.cancelScheduledValues(now);
+  fadeGain.gain.setValueAtTime(fadeGain.gain.value, now);
+  fadeGain.gain.linearRampToValueAtTime(target, now + Math.max(seconds, 0.01));
 }
 
-function noteForLetter(index) {
-  return NOTE_ROOT + 12 * Math.floor(index / NOTE_SCALE.length) + NOTE_SCALE[index % NOTE_SCALE.length];
+// A page of data is showing and the plane count of its place has arrived: the synth is heard. The counts keep coming
+// every few seconds, also while the page fades away, and must not bring the sound back then.
+function showDataSound() {
+  if (currentView !== "result" || VIEWS.result.classList.contains("fade-out")) return;
+  fadeSound(1, 0.05);
 }
 
-// Nothing is sent while the sound is locked, so the first hovers don't pile up and burst out at the first click
-document.addEventListener("letter-hover", (event) => {
-  if (soundOff || !rnboDevice || audioContext.state !== "running") return;
-  const note = noteForLetter(event.detail.index);
-  const now = audioContext.currentTime * 1000; // RNBO schedules in milliseconds on the audio clock
-  rnboDevice.scheduleEvent(new RNBO.MIDIEvent(now, 0, [0x90, note, NOTE_VELOCITY]));
-  rnboDevice.scheduleEvent(new RNBO.MIDIEvent(now + NOTE_LENGTH_MS, 0, [0x80, note, 0]));
-});
+// The page of data goes away: the sound fades out in the time the page takes to fade
+function hideDataSound(fadeSeconds) {
+  fadeSound(0, fadeSeconds);
+}
 
-// The intro has no place chosen yet, so the title is played with the data of the place furthest from normal
-// right now (the first one in the list on the map page). The plane count comes from the server.
-async function sonifyWorld(place) {
-  setSoundData({ temperature: place.now, humidity: place.humidity, wind: place.wind, deviation: place.anomaly });
-  try {
-    const response = await fetch(`api/planes?${new URLSearchParams({ lat: place.latitude, lon: place.longitude })}`);
-    if (response.ok) setSoundData({ planes: (await response.json()).count });
-  } catch {
-    // the plane count simply stays unset
-  }
+// ?debug: a small panel with what goes in and out of the patches, to see at a glance whether the plane count
+// arrives, whether MIDIControl answers with notes and whether AirSynth makes any sound (the output level is the peak
+// of the last moments, straight from AirSynth, before the page's own leveling and volume)
+function startDebugPanel() {
+  const panel = document.createElement("pre");
+  panel.style.cssText = "position:fixed;left:8px;top:8px;z-index:99;margin:0;padding:6px 8px;font:11px/1.4 monospace;"
+    + "color:#000;background:rgba(255,255,255,0.92);border:1px solid #000;pointer-events:none;white-space:pre";
+  document.body.append(panel);
+
+  const splitter = audioContext.createChannelSplitter(2);
+  const meters = [0, 1].map((channel) => {
+    const analyser = audioContext.createAnalyser();
+    analyser.fftSize = 1024;
+    splitter.connect(analyser, channel);
+    return { analyser, samples: new Float32Array(1024), level: 0 };
+  });
+  let metered = false;
+
+  setInterval(() => {
+    if (synthDevice && !metered) {
+      synthDevice.node.connect(splitter);
+      metered = true;
+    }
+    for (const meter of meters) {
+      meter.analyser.getFloatTimeDomainData(meter.samples);
+      const peak = meter.samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+      meter.level = Math.max(peak, meter.level * 0.9); // falls slowly, so that short notes show
+    }
+    const loaded = (device) => (device ? "loaded" : "loading…");
+    panel.textContent = [
+      `control  ${PATCH_URLS.control.split("/").pop()}  ${loaded(controlDevice)}`,
+      `synth    ${PATCH_URLS.synth.split("/").pop()}  ${loaded(synthDevice)}`,
+      `audio    ${audioContext.state}, sound fade ${fadeGain.gain.value.toFixed(2)}`,
+      `in1      planes ← ${sentPlaneCount ?? "–"}`,
+      `out1     ${midiStats.bytes} bytes → ${midiStats.messages} MIDI messages, last: ${midiStats.last}`,
+      `output   L ${meters[0].level.toFixed(4)}   R ${meters[1].level.toFixed(4)}   (AirSynth)`,
+    ].join("\n");
+  }, 150);
 }
 
 buildTitle();
 initMap();
 loadExtremes();
 setupSound();
-updateSoundHint();
+if (new URLSearchParams(location.search).has("debug")) startDebugPanel();

@@ -64,10 +64,9 @@ const STATIC_FILES = {
   "/index.html": ["index.html", "text/html"],
   "/style.css": ["style.css", "text/css"],
   "/app.js": ["app.js", "text/javascript"],
-  // the RNBO patch (a polyphonic FM synth) that plays the title ("Now, Warming") and the data files it needs
-  "/airsynth261025.export.json": ["airsynth261025.export.json", "application/json"],
-  "/synth/patch.export.json": ["synth/patch.export.json", "application/json"], // the earlier export, for ?patch=synth
-  "/dependencies.json": ["dependencies.json", "application/json"],
+  // the two RNBO patches that make the sound: MIDIControl (the plane count in, MIDI out) and AirSynth (MIDI in, sound out)
+  "/261025/MIDIControl_261025.export.json": ["261025/MIDIControl_261025.export.json", "application/json"],
+  "/261025/AirSynth_261025_3.export.json": ["261025/AirSynth_261025_3.export.json", "application/json"],
 };
 
 function planesRequest(lat, lon) {
@@ -419,17 +418,25 @@ function distanceKm(lat1, lon1, lat2, lon2) {
   return 2 * 6371 * Math.asin(Math.sqrt(a));
 }
 
-// The NOAA server now and then answers 5xx or drops a connection: try up to three times before giving up
+// The NOAA server now and then answers 5xx or drops a connection: try twice before giving up. When it is really
+// down (a connection that never opens), the failure is remembered for a minute, so that every place opened in the
+// meantime gets "unavailable" at once instead of waiting for the time-out again.
+let erddapDownUntil = 0;
 async function fetchErddap(dataset, query) {
+  if (Date.now() < erddapDownUntil) throw new Error("NOAA ERDDAP is not reachable right now");
   for (let attempt = 1; ; attempt++) {
     try {
-      const response = await fetch(`${ERDDAP_URL}/${dataset}.json?${query}`, { signal: AbortSignal.timeout(30000) });
+      const response = await fetch(`${ERDDAP_URL}/${dataset}.json?${query}`, { signal: AbortSignal.timeout(8000) });
       if (response.ok) return (await response.json()).table.rows; // [time, zlev, latitude, longitude, sst]
       if (response.status < 500) throw Object.assign(new Error(`NOAA ERDDAP responded with error ${response.status}`), { final: true });
       throw new Error(`NOAA ERDDAP responded with error ${response.status}`);
     } catch (error) {
-      if (error.final || attempt >= 3) throw error;
-      await sleep(800 * attempt);
+      if (error.final) throw error;
+      if (attempt >= 2) {
+        erddapDownUntil = Date.now() + 60 * 1000;
+        throw error;
+      }
+      await sleep(800);
     }
   }
 }

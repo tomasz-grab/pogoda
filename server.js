@@ -64,8 +64,9 @@ const STATIC_FILES = {
   "/index.html": ["index.html", "text/html"],
   "/style.css": ["style.css", "text/css"],
   "/app.js": ["app.js", "text/javascript"],
-  // the RNBO patch that plays the title ("Now, Warming") and the data files it needs
-  "/patchNowWarming.export.json": ["patchNowWarming.export.json", "application/json"],
+  // the RNBO patch (a polyphonic FM synth) that plays the title ("Now, Warming") and the data files it needs
+  "/airsynth261025.export.json": ["airsynth261025.export.json", "application/json"],
+  "/synth/patch.export.json": ["synth/patch.export.json", "application/json"], // the earlier export, for ?patch=synth
   "/dependencies.json": ["dependencies.json", "application/json"],
 };
 
@@ -357,7 +358,7 @@ async function getAnomalies() {
   if (result.status !== "ready") return result;
   if (anomaliesCache?.key === key && Date.now() - anomaliesCache.at < ANOMALIES_TTL_MS) return anomaliesCache.data;
 
-  const params = new URLSearchParams({ ...cityCoordinates(), current: "temperature_2m", timezone: "auto" });
+  const params = new URLSearchParams({ ...cityCoordinates(), current: "temperature_2m,relative_humidity_2m,wind_speed_10m", timezone: "auto" });
   const response = await fetch(`${FORECAST_URL}?${params}`, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error(`Open-Meteo forecast responded with error ${response.status}`);
   const observations = await response.json();
@@ -366,7 +367,7 @@ async function getAnomalies() {
   // nearest edge of that range, and is 0 inside it. Rounded the same way as on the city page (see app.js).
   const { normals, offset } = result.anchor;
   const list = CITIES.map((city, i) => {
-    const { time, temperature_2m: temperature } = observations[i].current;
+    const { time, temperature_2m: temperature, relative_humidity_2m: humidity, wind_speed_10m: wind } = observations[i].current;
     const localHour = hourOf(time) + Number(time.slice(14, 16)) / 60; // the city's own local time
     if (!normals[i]) return { ...city, anomaly: 0 };
 
@@ -378,7 +379,7 @@ async function getAnomalies() {
     const rounded = Math.round(temperature);
     const anomaly = rounded > high ? rounded - high : rounded < low ? rounded - low : 0;
     const exact = temperature > highExact ? temperature - highExact : temperature < lowExact ? temperature - lowExact : 0;
-    return { ...city, now: round(temperature, 1), low, high, anomaly, exact };
+    return { ...city, now: round(temperature, 1), humidity, wind, low, high, anomaly, exact };
   }).filter((city) => city.anomaly !== 0);
 
   const data = {
@@ -641,9 +642,18 @@ const server = http.createServer(async (req, res) => {
     return res.end("Not found");
   }
   const [name, type] = file;
-  // no-store: after an edit a plain refresh always shows the new version
-  res.writeHead(200, { "Content-Type": `${type}; charset=utf-8`, "Cache-Control": "no-store" });
-  fs.createReadStream(path.join(__dirname, name)).pipe(res);
+  const stream = fs.createReadStream(path.join(__dirname, name));
+  stream.on("open", () => {
+    // no-store: after an edit a plain refresh always shows the new version
+    res.writeHead(200, { "Content-Type": `${type}; charset=utf-8`, "Cache-Control": "no-store" });
+    stream.pipe(res);
+  });
+  // A file that was moved or deleted must not take the whole server down: answer 404 and carry on
+  stream.on("error", (error) => {
+    console.error(`Could not read ${name}: ${error.code}`);
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Not found");
+  });
 });
 
 server.listen(PORT, () => {

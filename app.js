@@ -244,6 +244,8 @@ function renderCity(city, weather, air) {
   document.getElementById("humidity").textContent = `${current.relative_humidity_2m}%`;
   document.getElementById("wind").textContent = `${Math.round(current.wind_speed_10m)} km/h`;
   renderAirQuality(air);
+  // the sound follows the place on screen; the deviation from normal and the plane count arrive a moment later
+  setSoundData({ temperature: current.temperature_2m, humidity: current.relative_humidity_2m, wind: current.wind_speed_10m, deviation: 0 });
 
   clockTimeZone = city.timezone ?? weather.timezone;
   updateClock();
@@ -286,6 +288,7 @@ async function loadNormal(city, weather) {
     let compare = "normal for this hour";
     if (temp > high) compare = `${temp - high}°C warmer than normal`;
     else if (temp < low) compare = `${low - temp}°C colder than normal`;
+    setSoundData({ deviation: temp > high ? temp - high : temp < low ? temp - low : 0 });
 
     setNormal(
       `${Math.round(normal.mean)}°C (usually ${low}°C to ${high}°C)`,
@@ -491,6 +494,7 @@ async function updatePlanes(city) {
     if (!response.ok) throw new Error();
     const planes = await response.json();
     if (city !== planesCity) return;
+    setSoundData({ planes: planes.count });
     setPlanes(
       planes.count,
       new Date().toLocaleTimeString("en-GB"),
@@ -553,6 +557,7 @@ async function loadExtremes() {
       extremesStatusEl.textContent = "";
       renderExtremes(data.unusual);
       extremesListEl.hidden = false;
+      if (data.unusual.length) sonifyWorld(data.unusual[0]);
     } else if (data.status === "computing") {
       extremesStatusEl.textContent = `Working out what is normal for each city… ${data.done}/${data.total} (a few minutes, only now and then)`;
       setTimeout(loadExtremes, EXTREMES_POLL_MS);
@@ -612,20 +617,81 @@ startButton.addEventListener("click", () => {
 
 // ── Sound: the RNBO patch plays the title ─────────────────────────────────────
 
-// The patch (patchNowWarming.export.json, exported from Max/RNBO) has one inport, "in1". Every letter-hover
-// event sends it the index of the letter (0–10), so each letter can trigger its own source inside the patch.
-const PATCH_URL = "patchNowWarming.export.json";
-const PATCH_INPORT = "in1";
+// The patch (airsynth261025.export.json, exported from Max/RNBO) is a polyphonic synth with no inports. It is played
+// with MIDI notes: every letter of the title plays its own note, so each letter is its own sound. Its parameters
+// ("temperature", "humidity", "windspeed", "tempdeviation", "planecount", all 0–1) are fed with weather data.
+// Opening the page with ?patch=synth loads the earlier export from synth/ instead (it makes sound, but it has no
+// data parameters and its level runs away while it plays, see LEVELING below). At the moment, airsynth is silent.
+const PATCH_URL = new URLSearchParams(location.search).get("patch") === "synth" ? "synth/patch.export.json" : "airsynth261025.export.json";
 const soundHintEl = document.getElementById("sound-hint");
-// The patch outputs full-scale audio, which is painfully loud on headphones: this is the page's master volume
-const MASTER_VOLUME = 0.25;
+
+// The patch starts with every parameter at 0 (silent): these are the values from the synth/index.html test page
+const PATCH_DEFAULTS = { amount: 200, ratio: 2, attack: 22, decay: 400, sustain: 0.5, release: 300, velocity: 100 };
+
+// The loudness of the patches is not under control. The earlier export starts at a peak of about 0.007 and, while it
+// sounds, grows by about 40 dB (to 0.4–0.8) in six seconds or so, and the newer one is not heard yet. So the output
+// goes through a heavy compressor (everything above -40 dB is squeezed into a narrow band; the browser adds make-up
+// gain for it), then the volume below, and finally a soft ceiling that the signal cannot get past.
+// Set LEVELING to false to hear the patch exactly as it is (a patch that is really under control wants that).
+const LEVELING = true;
+const LEVELER = { threshold: -40, knee: 0, ratio: 20, attack: 0.003, release: 0.15 };
+const MASTER_VOLUME = 1.5;
+const CEILING = 0.7;
+
+// Letters → notes: the 11 letters (and the comma) climb a minor scale from C3, so NOW, WARMING rises as it is read
+const NOTE_ROOT = 48;
+const NOTE_SCALE = [0, 2, 3, 5, 7, 8, 10];
+const NOTE_VELOCITY = 100;
+const NOTE_LENGTH_MS = 700;
+
+// Data → patch parameters. Each value is squeezed into 0–1 between these limits (and clamped)
+const SOUND_RANGES = {
+  temperature: [-30, 50], // °C
+  humidity: [0, 100], // %
+  windspeed: [0, 100], // km/h
+  tempdeviation: [0, 10], // °C outside the usual range for this hour (the sign is dropped: 0 = normal)
+};
+const PLANES_FOR_FULL_SCALE = 600; // planes within ~460 km; counted on a log scale, so 10 → 40 matters as much as 100 → 400
 
 // Created at once but suspended: browsers only let it start after a click (see unlockSound)
 const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+const leveler = audioContext.createDynamicsCompressor();
+for (const [name, value] of Object.entries(LEVELER)) leveler[name].value = value; // they are AudioParams
 const masterGain = audioContext.createGain();
 masterGain.gain.value = MASTER_VOLUME;
-masterGain.connect(audioContext.destination);
+// Soft ceiling: a tanh curve that is almost a straight line for small signals and flattens out below CEILING
+const ceiling = audioContext.createWaveShaper();
+ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => CEILING * Math.tanh((-1 + (2 * i) / 2048) / CEILING));
+ceiling.oversample = "2x";
+leveler.connect(masterGain);
+masterGain.connect(ceiling);
+ceiling.connect(audioContext.destination);
 let rnboDevice = null;
+const patchOutput = LEVELING ? leveler : masterGain; // where the patch is plugged in
+let soundParams = {}; // the latest normalised values, kept so they can be applied once the patch has loaded
+
+const clamp01 = (value) => Math.min(1, Math.max(0, value));
+const scaleTo01 = (value, [min, max]) => clamp01((value - min) / (max - min));
+
+function applySoundParams() {
+  if (!rnboDevice) return;
+  for (const [id, value] of Object.entries(soundParams)) {
+    const parameter = rnboDevice.parametersById.get(id);
+    if (parameter) parameter.value = value;
+  }
+}
+
+// Takes whichever of the five data points are known: { temperature, humidity, wind, deviation, planes }
+function setSoundData({ temperature, humidity, wind, deviation, planes }) {
+  const next = {};
+  if (temperature != null) next.temperature = scaleTo01(temperature, SOUND_RANGES.temperature);
+  if (humidity != null) next.humidity = scaleTo01(humidity, SOUND_RANGES.humidity);
+  if (wind != null) next.windspeed = scaleTo01(wind, SOUND_RANGES.windspeed);
+  if (deviation != null) next.tempdeviation = scaleTo01(Math.abs(deviation), SOUND_RANGES.tempdeviation);
+  if (planes != null) next.planecount = clamp01(Math.log1p(planes) / Math.log1p(PLANES_FOR_FULL_SCALE));
+  Object.assign(soundParams, next);
+  applySoundParams();
+}
 
 function loadRnboScript(version) {
   return new Promise((resolve, reject) => {
@@ -646,7 +712,12 @@ async function setupSound() {
     const patcher = await (await fetch(PATCH_URL)).json();
     if (!window.RNBO) await loadRnboScript(patcher.desc.meta.rnboversion);
     rnboDevice = await RNBO.createDevice({ context: audioContext, patcher });
-    rnboDevice.node.connect(masterGain);
+    rnboDevice.node.connect(patchOutput);
+    for (const [id, value] of Object.entries(PATCH_DEFAULTS)) {
+      const parameter = rnboDevice.parametersById.get(id);
+      if (parameter) parameter.value = value;
+    }
+    applySoundParams(); // data that arrived while the patch was loading
   } catch (error) {
     // The page works without sound
     console.warn("Sound is unavailable:", error);
@@ -682,11 +753,30 @@ function stopSound() {
   setTimeout(() => audioContext.suspend(), FADE_OUT_SECONDS * 1000 + 100);
 }
 
+function noteForLetter(index) {
+  return NOTE_ROOT + 12 * Math.floor(index / NOTE_SCALE.length) + NOTE_SCALE[index % NOTE_SCALE.length];
+}
+
 // Nothing is sent while the sound is locked, so the first hovers don't pile up and burst out at the first click
 document.addEventListener("letter-hover", (event) => {
   if (soundOff || !rnboDevice || audioContext.state !== "running") return;
-  rnboDevice.scheduleEvent(new RNBO.MessageEvent(RNBO.TimeNow, PATCH_INPORT, [event.detail.index]));
+  const note = noteForLetter(event.detail.index);
+  const now = audioContext.currentTime * 1000; // RNBO schedules in milliseconds on the audio clock
+  rnboDevice.scheduleEvent(new RNBO.MIDIEvent(now, 0, [0x90, note, NOTE_VELOCITY]));
+  rnboDevice.scheduleEvent(new RNBO.MIDIEvent(now + NOTE_LENGTH_MS, 0, [0x80, note, 0]));
 });
+
+// The intro has no place chosen yet, so the title is played with the data of the place furthest from normal
+// right now (the first one in the list on the map page). The plane count comes from the server.
+async function sonifyWorld(place) {
+  setSoundData({ temperature: place.now, humidity: place.humidity, wind: place.wind, deviation: place.anomaly });
+  try {
+    const response = await fetch(`api/planes?${new URLSearchParams({ lat: place.latitude, lon: place.longitude })}`);
+    if (response.ok) setSoundData({ planes: (await response.json()).count });
+  } catch {
+    // the plane count simply stays unset
+  }
+}
 
 buildTitle();
 initMap();

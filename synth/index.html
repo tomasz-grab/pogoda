@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FM Synth</title>
+<style>
+  :root { --bg:#14151a; --fg:#e8e8ee; --dim:#8a8c99; --card:#1f2129; --accent:#ff6b4a; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px 16px; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui,sans-serif; }
+  main { max-width:760px; margin:0 auto; }
+  h1 { margin:0 0 4px; font-size:22px; }
+  .sub { color:var(--dim); margin:0 0 20px; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:8px 16px; font:inherit; cursor:pointer; }
+  button.off { background:#3a3d4a; }
+  section { background:var(--card); border-radius:10px; padding:16px; margin-bottom:16px; }
+  h2 { margin:0 0 12px; font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+  .row { display:grid; grid-template-columns:90px 1fr 70px; gap:10px; align-items:center; margin:8px 0; }
+  .row output { text-align:right; font-variant-numeric:tabular-nums; color:var(--dim); }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .steps { display:grid; grid-template-columns:repeat(8,1fr); gap:6px; }
+  .step { aspect-ratio:1; border-radius:6px; background:#2c2f3a; border:2px solid transparent; padding:0; color:var(--fg); }
+  .step.on { background:#7a3a2b; }
+  .step.now { border-color:#fff; }
+  .keys { display:flex; gap:4px; }
+  .key { flex:1; height:90px; background:#e8e8ee; color:#222; border-radius:0 0 6px 6px; display:flex; align-items:flex-end; justify-content:center; padding-bottom:6px; font-size:12px; user-select:none; touch-action:none; }
+  .key.black { background:#222; color:#ccc; }
+  .key.down { background:var(--accent); color:#fff; }
+  .ctl { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>FM Synth</h1>
+  <p class="sub">RNBO polyphonic FM patch · ADSR · metro sequencer</p>
+
+  <section>
+    <div class="ctl"><button id="start">Start audio</button><span id="status" class="sub" style="margin:0">not started</span></div>
+  </section>
+
+  <section>
+    <div class="row"><label>Volume</label><input id="vol" type="range" min="0" max="60" step="0.5" value="20"><output id="volv">20</output></div>
+  </section>
+
+  <section>
+    <h2>FM modulation</h2>
+    <div id="fm"></div>
+  </section>
+
+  <section>
+    <h2>ADSR envelope</h2>
+    <div id="adsr"></div>
+  </section>
+
+  <section>
+    <h2>Metro sequencer</h2>
+    <div class="ctl">
+      <button id="play" class="off">Play</button>
+      <label>BPM <input id="bpm" type="range" min="40" max="240" value="120"> <output id="bpmv">120</output></label>
+      <label>Scale
+        <select id="scale">
+          <option value="0,2,4,5,7,9,11">Major</option>
+          <option value="0,2,3,5,7,8,10" selected>Minor</option>
+          <option value="0,2,4,7,9">Pentatonic</option>
+        </select>
+      </label>
+      <button id="rand" class="off">Randomize</button>
+    </div>
+    <div class="steps" id="steps" style="margin-top:12px"></div>
+  </section>
+
+  <section>
+    <h2>Keyboard (click or A–K keys)</h2>
+    <div class="keys" id="keys"></div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@rnbo/js@1.4.3/dist/rnbo.webaudio.min.js"></script>
+<script>
+const PARAMS = {
+  fm:   [["amount","Amount",0,1000,1],["ratio","Ratio",0,20,0.01]],
+  adsr: [["attack","Attack ms",0,2000,1],["decay","Decay ms",0,1000,1],["sustain","Sustain",0,1,0.01],["release","Release ms",0,2000,1]]
+};
+const DEFAULTS = {amount:200, ratio:2, attack:22, decay:400, sustain:0.5, release:300};
+let device, ctx, master, bpm = 120, running = false, stepIdx = 0, nextT = 0, timer = null;
+const pattern = [0,1,2,3,4,5,6,7].map(i => ({on: [1,0,1,1,0,1,0,1][i], deg: [0,2,4,2,0,5,3,4][i]}));
+const $ = id => document.getElementById(id);
+
+function buildSliders(box, defs) {
+  for (const [id, label, min, max, step] of defs) {
+    const row = document.createElement("div"); row.className = "row";
+    row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}" value="${DEFAULTS[id]}"><output>${DEFAULTS[id]}</output>`;
+    const inp = row.querySelector("input"), out = row.querySelector("output");
+    inp.oninput = () => { out.textContent = inp.value; setParam(id, +inp.value); };
+    $(box).appendChild(row);
+  }
+}
+buildSliders("fm", PARAMS.fm); buildSliders("adsr", PARAMS.adsr);
+
+function setParam(id, v) {
+  const p = device && device.parametersById.get(id);
+  if (p) p.value = v;
+}
+
+// RNBO schedules events in ms on the AudioContext clock
+const midi = (t, bytes) => device.scheduleEvent(new RNBO.MIDIEvent(t, 0, bytes));
+function noteOn(n, vel = 100, t = ctx.currentTime * 1000) { midi(t, [0x90, n, vel]); }
+function noteOff(n, t = ctx.currentTime * 1000) { midi(t, [0x80, n, 0]); }
+
+$("start").onclick = async () => {
+  if (device) { await ctx.resume(); return; }
+  $("status").textContent = "loading…";
+  try {
+    const patcher = await (await fetch("patch.export.json")).json();
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    device = await RNBO.createDevice({context: ctx, patcher});
+    master = ctx.createGain(); master.gain.value = +$("vol").value;
+    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -6; lim.ratio.value = 20;
+    device.node.connect(master); master.connect(lim); lim.connect(ctx.destination);
+    for (const [k, v] of Object.entries(DEFAULTS)) setParam(k, v);
+    await ctx.resume();
+    $("status").textContent = "running"; $("start").textContent = "Audio on";
+  } catch (e) { $("status").textContent = "error: " + e.message; console.error(e); }
+};
+
+// metro: lookahead scheduler, 8th-note steps
+const rootNote = 48;
+const scaleNotes = () => $("scale").value.split(",").map(Number);
+function degToNote(d) { const s = scaleNotes(); return rootNote + 12 * Math.floor(d / s.length) + s[d % s.length]; }
+
+function schedule() {
+  const stepDur = 60 / bpm / 2;
+  while (nextT < ctx.currentTime + 0.15) {
+    const s = pattern[stepIdx], when = nextT * 1000, i = stepIdx;
+    if (s.on) {
+      const n = degToNote(s.deg);
+      noteOn(n, 100, when); noteOff(n, when + stepDur * 800);
+    }
+    setTimeout(() => highlight(i), Math.max(0, (nextT - ctx.currentTime) * 1000));
+    stepIdx = (stepIdx + 1) % pattern.length; nextT += stepDur;
+  }
+}
+function highlight(i) { [...$("steps").children].forEach((b, j) => b.classList.toggle("now", j === i && running)); }
+
+$("play").onclick = () => {
+  if (!device) return;
+  running = !running;
+  $("play").textContent = running ? "Stop" : "Play"; $("play").classList.toggle("off", !running);
+  clearInterval(timer);
+  if (running) { stepIdx = 0; nextT = ctx.currentTime + 0.05; timer = setInterval(schedule, 25); }
+  else highlight(-1);
+};
+$("vol").oninput = e => { $("volv").textContent = e.target.value; if (master) master.gain.value = +e.target.value; };
+$("bpm").oninput = e => { bpm = +e.target.value; $("bpmv").textContent = bpm; };
+
+const stepsBox = $("steps");
+pattern.forEach(s => {
+  const b = document.createElement("button"); b.className = "step" + (s.on ? " on" : "");
+  b.title = "click: toggle · wheel: pitch";
+  b.onclick = () => { s.on = !s.on; b.classList.toggle("on", s.on); };
+  b.onwheel = e => { e.preventDefault(); s.deg = Math.max(0, Math.min(14, s.deg + (e.deltaY < 0 ? 1 : -1))); b.textContent = s.deg; };
+  b.textContent = s.deg; stepsBox.appendChild(b);
+});
+$("rand").onclick = () => pattern.forEach((s, i) => {
+  s.on = Math.random() < 0.7; s.deg = Math.floor(Math.random() * 10);
+  stepsBox.children[i].classList.toggle("on", s.on); stepsBox.children[i].textContent = s.deg;
+});
+
+// computer keyboard + on-screen keys
+const KEYS = [["a",60,"C"],["w",61,"C#"],["s",62,"D"],["e",63,"D#"],["d",64,"E"],["f",65,"F"],["t",66,"F#"],["g",67,"G"],["y",68,"G#"],["h",69,"A"],["u",70,"A#"],["j",71,"B"],["k",72,"C"]];
+const keyEls = {};
+for (const [k, n, label] of KEYS) {
+  const el = document.createElement("div");
+  el.className = "key" + (label.includes("#") ? " black" : ""); el.textContent = label;
+  const down = () => { if (!device || el.classList.contains("down")) return; el.classList.add("down"); noteOn(n); };
+  const up = () => { if (!device || !el.classList.contains("down")) return; el.classList.remove("down"); noteOff(n); };
+  el.onpointerdown = down; el.onpointerup = up; el.onpointerleave = up;
+  keyEls[k] = {down, up}; $("keys").appendChild(el);
+}
+addEventListener("keydown", e => { if (!e.repeat && keyEls[e.key]) keyEls[e.key].down(); });
+addEventListener("keyup", e => { if (keyEls[e.key]) keyEls[e.key].up(); });
+</script>
+</body>
+</html>

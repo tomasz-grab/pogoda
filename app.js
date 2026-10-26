@@ -628,7 +628,7 @@ startButton.addEventListener("click", () => {
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
-// Two RNBO patches exported from Max (the folder 261025) make the sound. The page feeds them with the data of the place
+// Two RNBO patches exported from Max (the folder 261026) make the sound. The page feeds them with the data of the place
 // on the screen and connects the two:
 //
 //   MIDIControl   in1 ◀── number of planes     in2 ◀── wind speed (km/h)       in3 ◀── temperature (°C)
@@ -642,19 +642,20 @@ startButton.addEventListener("click", () => {
 // The intro page has its own sound: the letters of the title play notes on AirSynth when they are hovered, and the
 // sound ends when "start" is clicked.
 // Opening the page with ?debug shows what goes in and out of the patches.
-const PATCH_URLS = { control: "261025/MIDIControl_261025_2.export.json", synth: "261025/AirSynth_261025_4.export.json" };
+const PATCH_URLS = { control: "261026/MIDIControl_261026_1.export.json", synth: "261026/AirSynth_261026_1.export.json" };
 
-// AirSynth starts with all its parameters at 0, which is silent: these are the values from the earlier test page.
-// The ones the patch does not have (like sustain, which the latest export left out) are skipped.
-const SYNTH_DEFAULTS = { amount: 200, ratio: 2, attack: 22, decay: 400, sustain: 0.5, release: 300, velocity: 100 };
+// The only sound parameter AirSynth has left is velocity (50 to 127, it starts at 50); the page sets it to the value of
+// the earlier test page. A parameter that an export does not have is skipped. The parameters humidity and tempdeviation
+// (0 to 1) do nothing: AirSynth listens to its inlets in2 and in3.
+const SYNTH_DEFAULTS = { velocity: 100 };
 
 // Which data goes into which inlet, in the units the page shows it in. The plane count goes last: it is the number
 // that MIDIControl builds its notes from, so the rest is in place when it arrives.
 const INLETS = {
   windspeed: { patch: () => controlDevice, tag: "in2" }, // km/h
   temperature: { patch: () => controlDevice, tag: "in3" }, // °C
-  humidity: { patch: () => synthDevice, tag: "in2" }, // %
-  tempdeviation: { patch: () => synthDevice, tag: "in3" }, // °C outside the usual range for the hour (0 = normal)
+  humidity: { patch: () => synthDevice, tag: "in2" }, // %: the longer the more humid (0 is a click, 100 about 0.4 s)
+  tempdeviation: { patch: () => synthDevice, tag: "in3" }, // °C outside the usual range for the hour (0 = normal): brighter up to 10
   planes: { patch: () => controlDevice, tag: "in1" },
 };
 // MIDIControl's notes come faster the stronger the wind: their periods shrink in a straight line and reach zero at about

@@ -65,8 +65,8 @@ const STATIC_FILES = {
   "/style.css": ["style.css", "text/css"],
   "/app.js": ["app.js", "text/javascript"],
   // the two RNBO patches that make the sound: MIDIControl (the data in, MIDI out) and AirSynth (MIDI and data in, sound out)
-  "/261025/MIDIControl_261025_2.export.json": ["261025/MIDIControl_261025_2.export.json", "application/json"],
-  "/261025/AirSynth_261025_4.export.json": ["261025/AirSynth_261025_4.export.json", "application/json"],
+  "/261026/MIDIControl_261026_1.export.json": ["261026/MIDIControl_261026_1.export.json", "application/json"],
+  "/261026/AirSynth_261026_1.export.json": ["261026/AirSynth_261026_1.export.json", "application/json"],
 };
 
 function planesRequest(lat, lon) {

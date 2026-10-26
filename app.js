@@ -245,6 +245,13 @@ function renderCity(city, weather, air) {
   document.getElementById("wind").textContent = `${Math.round(current.wind_speed_10m)} km/h`;
   renderAirQuality(air);
 
+  // The weather of the place goes into the synth (see "Sound")
+  setSoundData({
+    windspeed: Math.min(current.wind_speed_10m, WIND_MAX),
+    temperature: current.temperature_2m,
+    humidity: current.relative_humidity_2m,
+  });
+
   clockTimeZone = city.timezone ?? weather.timezone;
   updateClock();
 }
@@ -267,6 +274,7 @@ function setNormal(range, compare = "–", note = "") {
 async function loadNormal(city, weather) {
   normalCity = city;
   setNormal("calculating…");
+  setSoundData({ tempdeviation: 0 }); // until the normal is known the place counts as normal, not as the last one
 
   const [, month, day] = weather.current.time.slice(0, 10).split("-").map(Number);
   const [hours, minutes] = weather.current.time.slice(11, 16).split(":").map(Number);
@@ -283,6 +291,7 @@ async function loadNormal(city, weather) {
     const temp = Math.round(weather.current.temperature_2m);
     const low = Math.round(normal.mean - normal.std);
     const high = Math.round(normal.mean + normal.std);
+    setSoundData({ tempdeviation: Math.max(temp - high, low - temp, 0) }); // degrees outside the range, 0 inside it
     let compare = "normal for this hour";
     if (temp > high) compare = `${temp - high}°C warmer than normal`;
     else if (temp < low) compare = `${low - temp}°C colder than normal`;
@@ -493,9 +502,9 @@ async function updatePlanes(city) {
     if (!response.ok) throw new Error();
     const planes = await response.json();
     if (city !== planesCity) return;
-    // The plane count is what plays the synth. The sound fades in when the first count of this place arrives (so
-    // that the sound of the previous place is not heard on the new page)
-    setPlaneCount(planes.count);
+    // The plane count is the last piece of data the synth is given. The sound fades in when the first count of this
+    // place arrives (so that the sound of the previous place is not heard on the new page)
+    setSoundData({ planes: planes.count });
     showDataSound();
     setPlanes(
       planes.count,
@@ -575,7 +584,7 @@ async function loadExtremes() {
 // ── Intro ─────────────────────────────────────────────────────────────────────
 
 // Every letter and the comma of the title fire a "letter-hover" event on the document when the pointer enters them.
-// Nothing listens to it at the moment (the synth is played by the plane count only), but it is there to be used:
+// The synth plays a note for each one (see "Letters → notes" in the sound section); anything else can listen to it too:
 // document.addEventListener("letter-hover", (e) => { ... })
 //   e.detail = { char: "W", index: 2, element }   (index: N0 O1 W2 ,3 W4 A5 R6 M7 I8 N9 G10; the space is skipped)
 function buildTitle() {
@@ -613,25 +622,51 @@ function buildTitle() {
 }
 
 startButton.addEventListener("click", () => {
+  fadeSound(0, 0.2); // the notes of the title end here; the next sound is the one of a page of data
   showView("pick");
 });
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
-// Two RNBO patches exported from Max (the folder 261025) make the sound. The page feeds the first with data and
-// connects the two:
+// Two RNBO patches exported from Max (the folder 261025) make the sound. The page feeds them with the data of the place
+// on the screen and connects the two:
 //
-//   number of planes ──▶ MIDIControl (inlet in1) ──▶ MIDI bytes (outlet out1) ──▶ AirSynth (MIDI inlet) ──▶ speakers
+//   MIDIControl   in1 ◀── number of planes     in2 ◀── wind speed (km/h)       in3 ◀── temperature (°C)
+//                 out1 ──▶ MIDI bytes ─────────────────────────────────────────────────┐
+//   AirSynth      in2 ◀── humidity (%)         in3 ◀── temperature off normal (°C)      └──▶ MIDI inlet (the right one)
 //
-// MIDIControl turns the plane count into a sequence of MIDI notes. It sends them out of "out1" as a stream of single
-// bytes (144 47 50 means: note on, note 47, velocity 50; 144 47 0 switches note 47 off), so the page puts the bytes
-// back together into MIDI messages and plays them on AirSynth. The plane count (the number in the "Planes in the air"
-// box) is the only data that goes in. The sound is heard on the pages of data and fades away with them.
+// MIDIControl turns the plane count (and the weather) into a sequence of MIDI notes. It sends them out of "out1" as a
+// stream of single bytes (144 47 50 means: note on, note 47, velocity 50; 144 47 0 switches note 47 off), so the page
+// puts the bytes back together into MIDI messages and plays them on AirSynth. The sound is heard on the pages of data
+// and fades away with them.
+// The intro page has its own sound: the letters of the title play notes on AirSynth when they are hovered, and the
+// sound ends when "start" is clicked.
 // Opening the page with ?debug shows what goes in and out of the patches.
-const PATCH_URLS = { control: "261025/MIDIControl_261025.export.json", synth: "261025/AirSynth_261025_3.export.json" };
+const PATCH_URLS = { control: "261025/MIDIControl_261025_2.export.json", synth: "261025/AirSynth_261025_4.export.json" };
 
-// AirSynth starts with all its parameters at 0, which is silent: these are the values from the earlier test page
+// AirSynth starts with all its parameters at 0, which is silent: these are the values from the earlier test page.
+// The ones the patch does not have (like sustain, which the latest export left out) are skipped.
 const SYNTH_DEFAULTS = { amount: 200, ratio: 2, attack: 22, decay: 400, sustain: 0.5, release: 300, velocity: 100 };
+
+// Which data goes into which inlet, in the units the page shows it in. The plane count goes last: it is the number
+// that MIDIControl builds its notes from, so the rest is in place when it arrives.
+const INLETS = {
+  windspeed: { patch: () => controlDevice, tag: "in2" }, // km/h
+  temperature: { patch: () => controlDevice, tag: "in3" }, // °C
+  humidity: { patch: () => synthDevice, tag: "in2" }, // %
+  tempdeviation: { patch: () => synthDevice, tag: "in3" }, // °C outside the usual range for the hour (0 = normal)
+  planes: { patch: () => controlDevice, tag: "in1" },
+};
+// MIDIControl's notes come faster the stronger the wind: their periods shrink in a straight line and reach zero at about
+// 108 km/h. A storm must not get there.
+const WIND_MAX = 100;
+
+// Letters → notes: the 11 letters (and the comma) of the title climb a minor scale from C3, so NOW, WARMING rises as it
+// is read. A note is a MIDI message played on AirSynth, the same kind that MIDIControl sends it.
+const NOTE_ROOT = 48;
+const NOTE_SCALE = [0, 2, 3, 5, 7, 8, 10];
+const NOTE_VELOCITY = 100;
+const NOTE_LENGTH_MS = 700;
 
 // The loudness of AirSynth is not under control. It starts at a peak of about 0.007 and, while notes sound, its level
 // grows by itself (by tens of decibels in a few seconds). So the output goes through a heavy compressor (everything
@@ -653,9 +688,10 @@ masterGain.gain.value = MASTER_VOLUME;
 const ceiling = audioContext.createWaveShaper();
 ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => CEILING * Math.tanh((-1 + (2 * i) / 2048) / CEILING));
 ceiling.oversample = "2x";
-// Fades the sound in and out between pages. It is silent until the first plane count of a page of data has arrived.
+// Fades the sound in and out between pages. It is open on the intro (the title plays) and closes at "start"; it opens
+// again when the first plane count of a page of data has arrived.
 const fadeGain = audioContext.createGain();
-fadeGain.gain.value = 0;
+fadeGain.gain.value = 1;
 leveler.connect(fadeGain);
 fadeGain.connect(masterGain);
 masterGain.connect(ceiling);
@@ -664,8 +700,8 @@ const synthOutput = LEVELING ? leveler : fadeGain; // where AirSynth is plugged 
 
 let controlDevice = null; // MIDIControl
 let synthDevice = null; // AirSynth
-let planeCount = null; // the latest plane count, kept so that it can be sent once MIDIControl has loaded
-let sentPlaneCount = null;
+let soundData = {}; // the latest value of every kind of data, kept so that it can be sent once the patches have loaded
+let sentSoundData = {}; // what the patches have been given
 let midiBytes = []; // the MIDI message that is being put together from the bytes of "out1"
 const midiStats = { bytes: 0, messages: 0, last: "–" }; // for the ?debug panel
 
@@ -700,30 +736,43 @@ async function setupSound() {
       if (parameter) parameter.value = value;
     }
     controlDevice.messageEvent.subscribe(receiveFromControl);
-    sendPlaneCount(); // a count that arrived while the patches were loading
+    sendSoundData(); // data that arrived while the patches were loading
   } catch (error) {
     // The page works without sound
     console.warn("Sound is unavailable:", error);
   }
 }
 
-// Browsers only start audio after a click or a key press; "start" is the first one on this page
+// Hovering is not a click, so the sound can only start after the first click or key press anywhere on the page. Until
+// then the intro shows a blinking hint (it sits in the intro page, so it goes away with it).
+const soundHintEl = document.getElementById("sound-hint");
+
+function updateSoundHint() {
+  soundHintEl.hidden = audioContext.state === "running";
+}
+
 function unlockSound() {
   audioContext.resume();
 }
 document.addEventListener("pointerdown", unlockSound, { once: true, capture: true });
 document.addEventListener("keydown", unlockSound, { once: true, capture: true });
+audioContext.addEventListener("statechange", updateSoundHint);
+updateSoundHint();
 
-// The plane count of the place on screen goes into MIDIControl's inlet in1 (and only when it changes)
-function setPlaneCount(count) {
-  planeCount = count;
-  sendPlaneCount();
+// The data of the place on the screen goes into the inlets (see INLETS), each one only when it changes
+function setSoundData(values) {
+  Object.assign(soundData, values);
+  sendSoundData();
 }
 
-function sendPlaneCount() {
-  if (!controlDevice || planeCount === null || planeCount === sentPlaneCount) return;
-  controlDevice.scheduleEvent(new RNBO.MessageEvent(RNBO.TimeNow, "in1", [planeCount]));
-  sentPlaneCount = planeCount;
+function sendSoundData() {
+  for (const [name, { patch, tag }] of Object.entries(INLETS)) {
+    const device = patch();
+    const value = soundData[name];
+    if (!device || value === undefined || value === sentSoundData[name]) continue;
+    device.scheduleEvent(new RNBO.MessageEvent(RNBO.TimeNow, tag, [value]));
+    sentSoundData[name] = value;
+  }
 }
 
 // Everything MIDIControl sends out arrives here; the bytes of "out1" are put back together into MIDI messages
@@ -749,6 +798,19 @@ function receiveMidiByte(byte) {
   midiBytes = [status];
 }
 
+function noteForLetter(index) {
+  return NOTE_ROOT + 12 * Math.floor(index / NOTE_SCALE.length) + NOTE_SCALE[index % NOTE_SCALE.length];
+}
+
+// Nothing is sent while the sound is locked, so the first hovers don't pile up and burst out at the first click
+document.addEventListener("letter-hover", (event) => {
+  if (!synthDevice || audioContext.state !== "running") return;
+  const note = noteForLetter(event.detail.index);
+  const now = audioContext.currentTime * 1000; // RNBO schedules in milliseconds on the audio clock
+  synthDevice.scheduleEvent(new RNBO.MIDIEvent(now, 0, [0x90, note, NOTE_VELOCITY]));
+  synthDevice.scheduleEvent(new RNBO.MIDIEvent(now + NOTE_LENGTH_MS, 0, [0x80, note, 0]));
+});
+
 function fadeSound(target, seconds) {
   const now = audioContext.currentTime;
   fadeGain.gain.cancelScheduledValues(now);
@@ -768,9 +830,9 @@ function hideDataSound(fadeSeconds) {
   fadeSound(0, fadeSeconds);
 }
 
-// ?debug: a small panel with what goes in and out of the patches, to see at a glance whether the plane count
-// arrives, whether MIDIControl answers with notes and whether AirSynth makes any sound (the output level is the peak
-// of the last moments, straight from AirSynth, before the page's own leveling and volume)
+// ?debug: a small panel with what goes in and out of the patches, to see at a glance whether the data arrives,
+// whether MIDIControl answers with notes and whether AirSynth makes any sound (the output level is the peak of the
+// last moments, straight from AirSynth, before the page's own leveling and volume)
 function startDebugPanel() {
   const panel = document.createElement("pre");
   panel.style.cssText = "position:fixed;left:8px;top:8px;z-index:99;margin:0;padding:6px 8px;font:11px/1.4 monospace;"
@@ -797,11 +859,13 @@ function startDebugPanel() {
       meter.level = Math.max(peak, meter.level * 0.9); // falls slowly, so that short notes show
     }
     const loaded = (device) => (device ? "loaded" : "loading…");
+    const sent = (name) => sentSoundData[name] ?? "–";
     panel.textContent = [
       `control  ${PATCH_URLS.control.split("/").pop()}  ${loaded(controlDevice)}`,
       `synth    ${PATCH_URLS.synth.split("/").pop()}  ${loaded(synthDevice)}`,
       `audio    ${audioContext.state}, sound fade ${fadeGain.gain.value.toFixed(2)}`,
-      `in1      planes ← ${sentPlaneCount ?? "–"}`,
+      `MIDIControl  in1 planes ${sent("planes")}   in2 wind ${sent("windspeed")}   in3 temperature ${sent("temperature")}`,
+      `AirSynth     in2 humidity ${sent("humidity")}   in3 deviation ${sent("tempdeviation")}`,
       `out1     ${midiStats.bytes} bytes → ${midiStats.messages} MIDI messages, last: ${midiStats.last}`,
       `output   L ${meters[0].level.toFixed(4)}   R ${meters[1].level.toFixed(4)}   (AirSynth)`,
     ].join("\n");

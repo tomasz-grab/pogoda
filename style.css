@@ -72,9 +72,32 @@ h1 {
   cursor: default;
 }
 
-/* Hover: the letter turns white, i.e. disappears, instantly */
+/* Hover: the letter turns white, i.e. disappears, instantly (this is also where its note is played) */
 .letter-live:hover {
   color: #fff;
+}
+
+.sound-hint {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  margin: 0;
+  font-size: 12px;
+  color: #000;
+  animation: blink 1.2s steps(1, end) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* People who ask their system for less motion get a steady hint */
+@media (prefers-reduced-motion: reduce) {
+  .sound-hint {
+    animation: none;
+  }
 }
 
 .start {

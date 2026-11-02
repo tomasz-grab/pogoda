@@ -322,8 +322,7 @@ const seaCompareEl = document.getElementById("sea-compare");
 const seaNoteEl = document.getElementById("sea-note");
 let seaCity = null;
 
-function setSea(distance, temperature = "–", normal = "–", compare = "–", note = "") {
-  seaDistanceEl.textContent = distance;
+function setSeaTemperature(temperature = "–", normal = "–", compare = "–", note = "") {
   seaTempEl.textContent = temperature;
   seaNormalEl.textContent = normal;
   seaCompareEl.textContent = compare;
@@ -332,33 +331,59 @@ function setSea(distance, temperature = "–", normal = "–", compare = "–", 
 
 const tenth = (value) => Math.round(value * 10) / 10;
 
-// The server finds the nearest sea (it can be a thousand kilometres away), then in a second, slower step
-// works out the normal temperature for that spot and date. Same rule as for the air: inside the usual range
-// (mean ± one standard deviation) is normal, outside it is X degrees off, counted from the nearest edge.
+// The distance shown, and the one the synths get. Tenths of a kilometre while it is short.
+function showSeaDistance(km) {
+  seaDistanceEl.textContent = `${km < 10 ? tenth(km).toFixed(1) : Math.round(km).toLocaleString("en-GB")} km away`;
+  setSoundData({ seadistance: km });
+}
+
+// The distance to the nearest coast comes from the coastline the server keeps, so it is exact and there at once.
+// NOAA's temperature grid will not do for it: its cells are 0.25° wide and the nearest sea cell is often 15 km off
+// the shore, which made a city on the beach 15 km from the sea. Resolves to the distance, or null if it is not available.
+async function loadCoastDistance(city) {
+  try {
+    const response = await fetch(`api/coast?${new URLSearchParams({ lat: city.latitude, lon: city.longitude })}`);
+    if (!response.ok) throw new Error();
+    const { distanceKm } = await response.json();
+    if (city !== seaCity) return null;
+    showSeaDistance(distanceKm);
+    return distanceKm;
+  } catch {
+    return null;
+  }
+}
+
+// The distance does not wait for NOAA. The server then finds the nearest sea cell (it can be a thousand kilometres
+// away), which gives the temperature of the sea, and in a second, slower step works out the normal temperature for that
+// spot and date. Same rule as for the air: inside the usual range (mean ± one standard deviation) is normal, outside it
+// is X degrees off, counted from the nearest edge.
 async function loadSea(city) {
   seaCity = city;
-  setSea("looking for the sea…");
-  setSoundData({ seadistance: 100, seatempdeviation: 0 }); // until the sea is found the place counts as far from it
+  seaDistanceEl.textContent = "looking for the sea…";
+  setSeaTemperature();
+  setSoundData({ seadistance: 100, seatempdeviation: 0 }); // until the coast is found the place counts as far from it
+  const coast = loadCoastDistance(city);
   let haveTemperature = false;
   try {
     const response = await fetch(`api/sea?${new URLSearchParams({ lat: city.latitude, lon: city.longitude })}`, { signal: AbortSignal.timeout(25000) });
     if (!response.ok) throw new Error();
     const sea = await response.json();
+    const haveCoast = (await coast) !== null;
     if (city !== seaCity) return;
     if (!sea.found) {
-      setSea("none within about 2,500 km");
+      if (!haveCoast) seaDistanceEl.textContent = "none within about 2,500 km";
+      setSeaTemperature("–", "–", "–", "There is no sea within about 2,500 km, so there is no sea temperature.");
       return;
     }
-    setSoundData({ seadistance: sea.distanceKm });
+    if (!haveCoast) showSeaDistance(sea.distanceKm); // NOAA's distance to its nearest sea cell is better than none
 
     const date = new Date(`${sea.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
     const temperature = tenth(sea.temperature);
-    setSea(
-      `${sea.distanceKm.toLocaleString("en-GB")} km away`,
+    setSeaTemperature(
       `${temperature.toFixed(1)}°C`,
       "calculating…",
       "–",
-      `Daily average for ${date}, about a day behind (NOAA OISST), at the nearest sea point. “Normal” is the same date over ${NORMAL_PERIOD}.`,
+      `Distance: to the nearest coast. Temperature: daily average for ${date}, about a day behind (NOAA OISST, a grid of 0.25°), at the nearest sea cell. “Normal” is the same date over ${NORMAL_PERIOD}.`,
     );
     haveTemperature = true;
 
@@ -378,11 +403,14 @@ async function loadSea(city) {
     seaNormalEl.textContent = `${tenth(normal.mean).toFixed(1)}°C (usually ${low.toFixed(1)}°C to ${high.toFixed(1)}°C)`;
     seaCompareEl.textContent = compare;
   } catch {
+    const haveCoast = (await coast) !== null;
     if (city !== seaCity) return;
     if (haveTemperature) {
       seaNormalEl.textContent = "unavailable";
+    } else if (haveCoast) {
+      setSeaTemperature("unavailable");
     } else {
-      setSea("unavailable");
+      seaDistanceEl.textContent = "unavailable";
     }
   }
 }
@@ -637,7 +665,7 @@ startButton.addEventListener("click", () => {
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
-// Three RNBO patches exported from Max (the folder 261102) make the sound. The page feeds them with the data of the
+// Three RNBO patches exported from Max (the folder 261102_2) make the sound. The page feeds them with the data of the
 // place on the screen, in the units the page shows it in (the numbers are the inlets of the patches):
 //
 //   MIDIControl   in1 planes          in2 wind speed                        in3 air temperature     out1 ──▶ MIDI bytes ┐
@@ -654,20 +682,20 @@ startButton.addEventListener("click", () => {
 // sound ends when "start" is clicked.
 // Opening the page with ?debug shows what goes in and out of the patches.
 const PATCH_URLS = {
-  control: "261102/MIDIControl_261102.export.json",
-  synth: "261102/AirSynth_261102.export.json",
-  various: "261102/261102_various.export.json",
+  control: "261102_2/MIDIControl_261102_2.export.json",
+  synth: "261102_2/AirSynth261102_2.export.json",
+  various: "261102_2/various_2.export.json",
 };
 
 // Which data goes into which inlet of which patch (named as in PATCH_URLS). The range after the name is the one the
 // patch is built for: a value outside it is held at the nearest end. The inlets are sent from the rightmost to the
 // leftmost, as Max handles them, so for MIDIControl the plane count, without which it stays silent, comes last.
 // Wind: MIDIControl's notes come faster the stronger the wind, their periods shrink in a straight line (the fastest note
-// from 889 ms at 0 km/h to 78 ms at 60) and reach zero at about 66 km/h, from where it sends thousands of MIDI messages
-// a second and the page cannot keep up. So for it the wind is held at 60. Planes: from 1000 on MIDIControl has no third
+// from 889 ms at 0 km/h to 110 ms at 24) and reach zero at about 27 km/h, from where it sends thousands of MIDI messages
+// a second and the page cannot keep up. So for it the wind is held at 24. Planes: from 1000 on MIDIControl has no third
 // digit left and plays only its low note.
 const INLETS = {
-  control: { in1: ["planes", 0, 999], in2: ["windspeed", 0, 60], in3: ["temperature"] },
+  control: { in1: ["planes", 0, 999], in2: ["windspeed", 0, 24], in3: ["temperature"] },
   synth: { in1: ["humidity", 0, 100], in2: ["tempdeviation", 0, 4] },
   various: {
     in1: ["tempdeviation", 0, 4], // °C outside the usual range for the hour (0 = normal)

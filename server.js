@@ -36,6 +36,7 @@ const normalsCache = new Map();
 // 30 spaced-out requests (a few minutes); the result is valid for a few days around its date and is saved to
 // disk, so neither a new day nor a server restart spends the API quota again.
 const CITIES = require("./cities.js");
+const { nearestCoast } = require("./coast.js");
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const CACHE_DIR = path.join(__dirname, ".cache");
 const CITY_NORMALS_FILE = path.join(CACHE_DIR, "city-normals-hourly.json");
@@ -66,11 +67,11 @@ const STATIC_FILES = {
   "/app.js": ["app.js", "text/javascript"],
   // the three RNBO patches that make the sound: MIDIControl (the data in, MIDI out), AirSynth (MIDI and data in, sound out)
   // and the "various" synth (data in, sound out), which plays the two recordings below
-  "/261102/MIDIControl_261102.export.json": ["261102/MIDIControl_261102.export.json", "application/json"],
-  "/261102/AirSynth_261102.export.json": ["261102/AirSynth_261102.export.json", "application/json"],
-  "/261102/261102_various.export.json": ["261102/261102_various.export.json", "application/json"],
-  "/261102/media/forest.mp3": ["261102/media/forest.mp3", "audio/mpeg"],
-  "/261102/media/sea.mp3": ["261102/media/sea.mp3", "audio/mpeg"],
+  "/261102_2/MIDIControl_261102_2.export.json": ["261102_2/MIDIControl_261102_2.export.json", "application/json"],
+  "/261102_2/AirSynth261102_2.export.json": ["261102_2/AirSynth261102_2.export.json", "application/json"],
+  "/261102_2/various_2.export.json": ["261102_2/various_2.export.json", "application/json"],
+  "/261102_2/media/forest.mp3": ["261102_2/media/forest.mp3", "audio/mpeg"],
+  "/261102_2/media/sea.mp3": ["261102_2/media/sea.mp3", "audio/mpeg"],
 };
 
 function planesRequest(lat, lon) {
@@ -588,6 +589,21 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // The distance to the coast comes from a coastline stored with the server, so it needs no network and is at once
+  if (url.pathname === "/api/coast") {
+    const [lat, lon] = ["lat", "lon"].map((name) => Number(url.searchParams.get(name)));
+    const valid = url.searchParams.has("lat") && url.searchParams.has("lon") && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    if (!valid) {
+      return sendJson(res, 400, { error: "Provide a valid lat and lon." });
+    }
+    try {
+      return sendJson(res, 200, { distanceKm: Math.round(nearestCoast(lat, lon).distanceKm * 10) / 10 });
+    } catch (error) {
+      console.error(error.message);
+      return sendJson(res, 500, { error: "Could not work out the distance to the coast." });
+    }
+  }
+
   if (url.pathname === "/api/sea") {
     const [lat, lon] = ["lat", "lon"].map((name) => Number(url.searchParams.get(name)));
     const valid = url.searchParams.has("lat") && url.searchParams.has("lon") && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
@@ -670,4 +686,9 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`Site running at http://localhost:${PORT}`);
   console.log(`Plane data source: ${API_KEY ? "FlyItalyADSB" : "adsb.fi (no key in .env)"}`);
+  try {
+    nearestCoast(0, 0); // loads the coastline now, so that the first place opened does not wait for it
+  } catch (error) {
+    console.error(`Could not load the coastline: ${error.message}`);
+  }
 });

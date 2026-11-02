@@ -245,11 +245,14 @@ function renderCity(city, weather, air) {
   document.getElementById("wind").textContent = `${Math.round(current.wind_speed_10m)} km/h`;
   renderAirQuality(air);
 
-  // The weather of the place goes into the synth (see "Sound")
+  // The weather and the air of the place go into the synths (see "Sound"). Where there is no air quality, the air counts
+  // as clean, not as the one of the last place.
   setSoundData({
-    windspeed: Math.min(current.wind_speed_10m, WIND_MAX),
+    windspeed: current.wind_speed_10m,
     temperature: current.temperature_2m,
     humidity: current.relative_humidity_2m,
+    pm25: air?.current?.pm2_5 ?? 0,
+    pm10: air?.current?.pm10 ?? 0,
   });
 
   clockTimeZone = city.timezone ?? weather.timezone;
@@ -291,7 +294,10 @@ async function loadNormal(city, weather) {
     const temp = Math.round(weather.current.temperature_2m);
     const low = Math.round(normal.mean - normal.std);
     const high = Math.round(normal.mean + normal.std);
-    setSoundData({ tempdeviation: Math.max(temp - high, low - temp, 0) }); // degrees outside the range, 0 inside it
+    // The synths are given the same deviation (degrees outside the range, 0 inside it) to a tenth of a degree, worked out
+    // from the numbers before they are rounded for the page
+    const exact = weather.current.temperature_2m;
+    setSoundData({ tempdeviation: tenth(Math.max(exact - (normal.mean + normal.std), normal.mean - normal.std - exact, 0)) });
     let compare = "normal for this hour";
     if (temp > high) compare = `${temp - high}°C warmer than normal`;
     else if (temp < low) compare = `${low - temp}°C colder than normal`;
@@ -332,6 +338,7 @@ const tenth = (value) => Math.round(value * 10) / 10;
 async function loadSea(city) {
   seaCity = city;
   setSea("looking for the sea…");
+  setSoundData({ seadistance: 100, seatempdeviation: 0 }); // until the sea is found the place counts as far from it
   let haveTemperature = false;
   try {
     const response = await fetch(`api/sea?${new URLSearchParams({ lat: city.latitude, lon: city.longitude })}`, { signal: AbortSignal.timeout(25000) });
@@ -342,6 +349,7 @@ async function loadSea(city) {
       setSea("none within about 2,500 km");
       return;
     }
+    setSoundData({ seadistance: sea.distanceKm });
 
     const date = new Date(`${sea.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
     const temperature = tenth(sea.temperature);
@@ -362,6 +370,7 @@ async function loadSea(city) {
 
     const low = tenth(normal.mean - normal.std);
     const high = tenth(normal.mean + normal.std);
+    setSoundData({ seatempdeviation: tenth(Math.max(temperature - high, low - temperature, 0)) }); // 0 inside the range
     let compare = "normal for this date";
     if (temperature > high) compare = `${tenth(temperature - high).toFixed(1)}°C warmer than normal`;
     else if (temperature < low) compare = `${tenth(low - temperature).toFixed(1)}°C colder than normal`;
@@ -628,39 +637,48 @@ startButton.addEventListener("click", () => {
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
-// Two RNBO patches exported from Max (the folder 261026) make the sound. The page feeds them with the data of the place
-// on the screen and connects the two:
+// Three RNBO patches exported from Max (the folder 261102) make the sound. The page feeds them with the data of the
+// place on the screen, in the units the page shows it in (the numbers are the inlets of the patches):
 //
-//   MIDIControl   in1 ◀── number of planes     in2 ◀── wind speed (km/h)       in3 ◀── temperature (°C)
-//                 out1 ──▶ MIDI bytes ─────────────────────────────────────────────────┐
-//   AirSynth      in2 ◀── humidity (%)         in3 ◀── temperature off normal (°C)      └──▶ MIDI inlet (the right one)
+//   MIDIControl   in1 planes          in2 wind speed                        in3 air temperature     out1 ──▶ MIDI bytes ┐
+//   AirSynth      in1 humidity        in2 air temperature deviation         MIDI inlet (the third) ◀─────────────────────┘
+//   various       in1 air temperature deviation   in2 PM2.5   in3 PM10   in4 wind speed   in5 planes
+//                 in6 sea temperature deviation   in7 distance from the sea
 //
 // MIDIControl turns the plane count (and the weather) into a sequence of MIDI notes. It sends them out of "out1" as a
 // stream of single bytes (144 47 50 means: note on, note 47, velocity 50; 144 47 0 switches note 47 off), so the page
-// puts the bytes back together into MIDI messages and plays them on AirSynth. The sound is heard on the pages of data
-// and fades away with them.
+// puts the bytes back together into MIDI messages and plays them on AirSynth. "various" is a synth of its own: it plays
+// two recordings (a forest and the sea, from the media folder) and the data decide how it sounds.
+// The sound is heard on the pages of data and fades away with them.
 // The intro page has its own sound: the letters of the title play notes on AirSynth when they are hovered, and the
 // sound ends when "start" is clicked.
 // Opening the page with ?debug shows what goes in and out of the patches.
-const PATCH_URLS = { control: "261026/MIDIControl_261026_1.export.json", synth: "261026/AirSynth_261026_1.export.json" };
-
-// The only sound parameter AirSynth has left is velocity (50 to 127, it starts at 50); the page sets it to the value of
-// the earlier test page. A parameter that an export does not have is skipped. The parameters humidity and tempdeviation
-// (0 to 1) do nothing: AirSynth listens to its inlets in2 and in3.
-const SYNTH_DEFAULTS = { velocity: 100 };
-
-// Which data goes into which inlet, in the units the page shows it in. The plane count goes last: it is the number
-// that MIDIControl builds its notes from, so the rest is in place when it arrives.
-const INLETS = {
-  windspeed: { patch: () => controlDevice, tag: "in2" }, // km/h
-  temperature: { patch: () => controlDevice, tag: "in3" }, // °C
-  humidity: { patch: () => synthDevice, tag: "in2" }, // %: the longer the more humid (0 is a click, 100 about 0.4 s)
-  tempdeviation: { patch: () => synthDevice, tag: "in3" }, // °C outside the usual range for the hour (0 = normal): brighter up to 10
-  planes: { patch: () => controlDevice, tag: "in1" },
+const PATCH_URLS = {
+  control: "261102/MIDIControl_261102.export.json",
+  synth: "261102/AirSynth_261102.export.json",
+  various: "261102/261102_various.export.json",
 };
-// MIDIControl's notes come faster the stronger the wind: their periods shrink in a straight line and reach zero at about
-// 108 km/h. A storm must not get there.
-const WIND_MAX = 100;
+
+// Which data goes into which inlet of which patch (named as in PATCH_URLS). The range after the name is the one the
+// patch is built for: a value outside it is held at the nearest end. The inlets are sent from the rightmost to the
+// leftmost, as Max handles them, so for MIDIControl the plane count, without which it stays silent, comes last.
+// Wind: MIDIControl's notes come faster the stronger the wind, their periods shrink in a straight line (the fastest note
+// from 889 ms at 0 km/h to 78 ms at 60) and reach zero at about 66 km/h, from where it sends thousands of MIDI messages
+// a second and the page cannot keep up. So for it the wind is held at 60. Planes: from 1000 on MIDIControl has no third
+// digit left and plays only its low note.
+const INLETS = {
+  control: { in1: ["planes", 0, 999], in2: ["windspeed", 0, 60], in3: ["temperature"] },
+  synth: { in1: ["humidity", 0, 100], in2: ["tempdeviation", 0, 4] },
+  various: {
+    in1: ["tempdeviation", 0, 4], // °C outside the usual range for the hour (0 = normal)
+    in2: ["pm25", 0, 100], // µg/m³
+    in3: ["pm10", 0, 150], // µg/m³
+    in4: ["windspeed", 0, 100], // km/h
+    in5: ["planes", 0, 700],
+    in6: ["seatempdeviation", 0, 2], // °C outside the usual range for the date
+    in7: ["seadistance", 0, 100], // km
+  },
+};
 
 // Letters → notes: the 11 letters (and the comma) of the title climb a minor scale from C3, so NOW, WARMING rises as it
 // is read. A note is a MIDI message played on AirSynth, the same kind that MIDIControl sends it.
@@ -678,6 +696,14 @@ const LEVELING = true;
 const LEVELER = { threshold: -40, knee: 0, ratio: 20, attack: 0.003, release: 0.15 };
 const MASTER_VOLUME = 1.5;
 const CEILING = 0.7;
+// "various" plays recordings, so it is as steady as they are: it stays at a peak of 0.02 to 0.1 and does not grow. It
+// needs no leveling, only to be brought up to about the level of the compressed AirSynth.
+const VARIOUS_VOLUME = 3;
+// AirSynth is very quiet while it plays single notes (a note alone peaks at 0.0005; it takes seconds of playing for it to
+// grow to 0.01 and more). Single notes are what the title, and a place with few planes, give it. So it goes into the
+// compressor 26 dB louder: that brings the single notes up and still keeps the loud playing, where it has grown by
+// itself, at the same level.
+const SYNTH_VOLUME = 20;
 
 // Created at once but suspended: browsers only let it start after a click (the one on "start" is the first)
 const audioContext = new (window.AudioContext || window.webkitAudioContext)();
@@ -689,20 +715,29 @@ masterGain.gain.value = MASTER_VOLUME;
 const ceiling = audioContext.createWaveShaper();
 ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => CEILING * Math.tanh((-1 + (2 * i) / 2048) / CEILING));
 ceiling.oversample = "2x";
-// Fades the sound in and out between pages. It is open on the intro (the title plays) and closes at "start"; it opens
-// again when the first plane count of a page of data has arrived.
+// Two gates fade the sound in and out between pages, one for AirSynth and one for "various". AirSynth's is open on the
+// intro (the title plays) and both close at "start"; both open when the first plane count of a page of data has
+// arrived. "various" is only heard on pages of data.
 const fadeGain = audioContext.createGain();
 fadeGain.gain.value = 1;
+const synthBoost = audioContext.createGain(); // AirSynth's level into the compressor (SYNTH_VOLUME)
+synthBoost.gain.value = SYNTH_VOLUME;
+const variousGain = audioContext.createGain();
+variousGain.gain.value = 0;
+const variousTrim = audioContext.createGain();
+variousTrim.gain.value = VARIOUS_VOLUME;
 leveler.connect(fadeGain);
 fadeGain.connect(masterGain);
+variousTrim.connect(variousGain);
+variousGain.connect(masterGain);
 masterGain.connect(ceiling);
 ceiling.connect(audioContext.destination);
-const synthOutput = LEVELING ? leveler : fadeGain; // where AirSynth is plugged in
+synthBoost.connect(LEVELING ? leveler : fadeGain);
+const synthOutput = synthBoost; // where AirSynth is plugged in
 
-let controlDevice = null; // MIDIControl
-let synthDevice = null; // AirSynth
+const devices = { control: null, synth: null, various: null }; // MIDIControl, AirSynth and "various", as in PATCH_URLS
 let soundData = {}; // the latest value of every kind of data, kept so that it can be sent once the patches have loaded
-let sentSoundData = {}; // what the patches have been given
+let sentSoundData = {}; // what each patch has been given: { control: { in1: ..., ... }, ... }
 let midiBytes = []; // the MIDI message that is being put together from the bytes of "out1"
 const midiStats = { bytes: 0, messages: 0, last: "–" }; // for the ?debug panel
 
@@ -722,25 +757,31 @@ function loadRnboScript(version) {
 
 async function setupSound() {
   try {
-    const [controlPatcher, synthPatcher] = await Promise.all(
+    const patchers = await Promise.all(
       Object.values(PATCH_URLS).map((url) => fetch(url).then((response) => response.json())),
     );
-    if (!window.RNBO) await loadRnboScript(synthPatcher.desc.meta.rnboversion);
-    [controlDevice, synthDevice] = await Promise.all([
-      RNBO.createDevice({ context: audioContext, patcher: controlPatcher }),
-      RNBO.createDevice({ context: audioContext, patcher: synthPatcher }),
-    ]);
+    if (!window.RNBO) await loadRnboScript(patchers[0].desc.meta.rnboversion);
+    const created = await Promise.all(patchers.map((patcher) => RNBO.createDevice({ context: audioContext, patcher })));
+    Object.keys(PATCH_URLS).forEach((name, index) => (devices[name] = created[index]));
 
-    synthDevice.node.connect(synthOutput);
-    for (const [id, value] of Object.entries(SYNTH_DEFAULTS)) {
-      const parameter = synthDevice.parametersById.get(id);
-      if (parameter) parameter.value = value;
-    }
-    controlDevice.messageEvent.subscribe(receiveFromControl);
+    devices.synth.node.connect(synthOutput);
+    devices.various.node.connect(variousTrim);
+    devices.control.messageEvent.subscribe(receiveFromControl);
     sendSoundData(); // data that arrived while the patches were loading
   } catch (error) {
     // The page works without sound
     console.warn("Sound is unavailable:", error);
+    return;
+  }
+
+  // The recordings "various" plays (the patch lists them, in the media folder next to it). Without them it would be mute.
+  try {
+    const folder = PATCH_URLS.various.slice(0, PATCH_URLS.various.lastIndexOf("/"));
+    const recordings = devices.various.dataBufferDescriptions.map(({ id, file }) => ({ id, file: `${folder}/media/${file}` }));
+    const results = await devices.various.loadDataBufferDependencies(recordings);
+    for (const result of results.filter((item) => item.type !== "success")) console.warn("A recording did not load:", result);
+  } catch (error) {
+    console.warn("The recordings could not be loaded:", error);
   }
 }
 
@@ -767,12 +808,17 @@ function setSoundData(values) {
 }
 
 function sendSoundData() {
-  for (const [name, { patch, tag }] of Object.entries(INLETS)) {
-    const device = patch();
-    const value = soundData[name];
-    if (!device || value === undefined || value === sentSoundData[name]) continue;
-    device.scheduleEvent(new RNBO.MessageEvent(RNBO.TimeNow, tag, [value]));
-    sentSoundData[name] = value;
+  for (const [patch, inlets] of Object.entries(INLETS)) {
+    const device = devices[patch];
+    if (!device) continue;
+    for (const tag of Object.keys(inlets).reverse()) {
+      const [name, low = -Infinity, high = Infinity] = inlets[tag];
+      if (soundData[name] === undefined) continue;
+      const value = Math.min(Math.max(soundData[name], low), high);
+      if (value === sentSoundData[patch]?.[tag]) continue;
+      device.scheduleEvent(new RNBO.MessageEvent(RNBO.TimeNow, tag, [value]));
+      (sentSoundData[patch] ??= {})[tag] = value;
+    }
   }
 }
 
@@ -793,7 +839,7 @@ function receiveMidiByte(byte) {
   if (midiBytes.length < length) return;
 
   // RNBO takes milliseconds on the audio clock; the message plays as soon as it arrives
-  synthDevice.scheduleEvent(new RNBO.MIDIEvent(audioContext.currentTime * 1000, 0, midiBytes));
+  devices.synth.scheduleEvent(new RNBO.MIDIEvent(audioContext.currentTime * 1000, 0, midiBytes));
   midiStats.messages++;
   midiStats.last = midiBytes.join(" ");
   midiBytes = [status];
@@ -805,18 +851,20 @@ function noteForLetter(index) {
 
 // Nothing is sent while the sound is locked, so the first hovers don't pile up and burst out at the first click
 document.addEventListener("letter-hover", (event) => {
-  if (!synthDevice || audioContext.state !== "running") return;
+  if (!devices.synth || audioContext.state !== "running") return;
   const note = noteForLetter(event.detail.index);
   const now = audioContext.currentTime * 1000; // RNBO schedules in milliseconds on the audio clock
-  synthDevice.scheduleEvent(new RNBO.MIDIEvent(now, 0, [0x90, note, NOTE_VELOCITY]));
-  synthDevice.scheduleEvent(new RNBO.MIDIEvent(now + NOTE_LENGTH_MS, 0, [0x80, note, 0]));
+  devices.synth.scheduleEvent(new RNBO.MIDIEvent(now, 0, [0x90, note, NOTE_VELOCITY]));
+  devices.synth.scheduleEvent(new RNBO.MIDIEvent(now + NOTE_LENGTH_MS, 0, [0x80, note, 0]));
 });
 
 function fadeSound(target, seconds) {
   const now = audioContext.currentTime;
-  fadeGain.gain.cancelScheduledValues(now);
-  fadeGain.gain.setValueAtTime(fadeGain.gain.value, now);
-  fadeGain.gain.linearRampToValueAtTime(target, now + Math.max(seconds, 0.01));
+  for (const gate of [fadeGain, variousGain]) {
+    gate.gain.cancelScheduledValues(now);
+    gate.gain.setValueAtTime(gate.gain.value, now);
+    gate.gain.linearRampToValueAtTime(target, now + Math.max(seconds, 0.01));
+  }
 }
 
 // A page of data is showing and the plane count of its place has arrived: the synth is heard. The counts keep coming
@@ -832,43 +880,52 @@ function hideDataSound(fadeSeconds) {
 }
 
 // ?debug: a small panel with what goes in and out of the patches, to see at a glance whether the data arrives,
-// whether MIDIControl answers with notes and whether AirSynth makes any sound (the output level is the peak of the
-// last moments, straight from AirSynth, before the page's own leveling and volume)
+// whether MIDIControl answers with notes and whether AirSynth and "various" make any sound (the output level is the
+// peak of the last moments, straight from the patch, before the page's own leveling and volume)
 function startDebugPanel() {
   const panel = document.createElement("pre");
   panel.style.cssText = "position:fixed;left:8px;top:8px;z-index:99;margin:0;padding:6px 8px;font:11px/1.4 monospace;"
     + "color:#000;background:rgba(255,255,255,0.92);border:1px solid #000;pointer-events:none;white-space:pre";
   document.body.append(panel);
 
-  const splitter = audioContext.createChannelSplitter(2);
-  const meters = [0, 1].map((channel) => {
-    const analyser = audioContext.createAnalyser();
-    analyser.fftSize = 1024;
-    splitter.connect(analyser, channel);
-    return { analyser, samples: new Float32Array(1024), level: 0 };
-  });
-  let metered = false;
+  // A stereo level meter on the output of a patch, plugged in once the patch has loaded
+  const makeMeter = (patch) => {
+    const splitter = audioContext.createChannelSplitter(2);
+    const channels = [0, 1].map((channel) => {
+      const analyser = audioContext.createAnalyser();
+      analyser.fftSize = 1024;
+      splitter.connect(analyser, channel);
+      return { analyser, samples: new Float32Array(1024), level: 0 };
+    });
+    let plugged = false;
+    return () => {
+      if (devices[patch] && !plugged) {
+        devices[patch].node.connect(splitter);
+        plugged = true;
+      }
+      for (const channel of channels) {
+        channel.analyser.getFloatTimeDomainData(channel.samples);
+        const peak = channel.samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+        channel.level = Math.max(peak, channel.level * 0.9); // falls slowly, so that short notes show
+      }
+      return `L ${channels[0].level.toFixed(4)}   R ${channels[1].level.toFixed(4)}`;
+    };
+  };
+  const meters = { synth: makeMeter("synth"), various: makeMeter("various") };
 
   setInterval(() => {
-    if (synthDevice && !metered) {
-      synthDevice.node.connect(splitter);
-      metered = true;
-    }
-    for (const meter of meters) {
-      meter.analyser.getFloatTimeDomainData(meter.samples);
-      const peak = meter.samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
-      meter.level = Math.max(peak, meter.level * 0.9); // falls slowly, so that short notes show
-    }
-    const loaded = (device) => (device ? "loaded" : "loading…");
-    const sent = (name) => sentSoundData[name] ?? "–";
+    const files = Object.entries(PATCH_URLS).map(([patch, url]) => `${patch.padEnd(8)} ${url.split("/").pop()}  ${devices[patch] ? "loaded" : "loading…"}`);
+    const inlets = Object.entries(INLETS).map(([patch, tags]) => {
+      const values = Object.entries(tags).map(([tag, [name]]) => `${tag} ${name} ${sentSoundData[patch]?.[tag] ?? "–"}`);
+      return `${patch.padEnd(8)} ${values.join("   ")}`;
+    });
     panel.textContent = [
-      `control  ${PATCH_URLS.control.split("/").pop()}  ${loaded(controlDevice)}`,
-      `synth    ${PATCH_URLS.synth.split("/").pop()}  ${loaded(synthDevice)}`,
-      `audio    ${audioContext.state}, sound fade ${fadeGain.gain.value.toFixed(2)}`,
-      `MIDIControl  in1 planes ${sent("planes")}   in2 wind ${sent("windspeed")}   in3 temperature ${sent("temperature")}`,
-      `AirSynth     in2 humidity ${sent("humidity")}   in3 deviation ${sent("tempdeviation")}`,
+      ...files,
+      `audio    ${audioContext.state}, sound gates: AirSynth ${fadeGain.gain.value.toFixed(2)}, various ${variousGain.gain.value.toFixed(2)}`,
+      ...inlets,
       `out1     ${midiStats.bytes} bytes → ${midiStats.messages} MIDI messages, last: ${midiStats.last}`,
-      `output   L ${meters[0].level.toFixed(4)}   R ${meters[1].level.toFixed(4)}   (AirSynth)`,
+      `AirSynth output  ${meters.synth()}`,
+      `various output   ${meters.various()}`,
     ].join("\n");
   }, 150);
 }

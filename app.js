@@ -630,8 +630,9 @@ const PATCH_URLS = {
 };
 
 // Which data goes into which inlet of which patch (named as in PATCH_URLS). The range after the name is the one the
-// patch is built for: a value outside it is held at the nearest end. The inlets are sent from the rightmost to the
-// leftmost, as Max handles them, so for MIDIControl the plane count, without which it stays silent, comes last.
+// patch is built for: a value outside it is held at the nearest end (a name with no range takes any number). The inlets
+// are sent from the rightmost to the leftmost, as Max handles them, so for MIDIControl the plane count, without which it
+// stays silent, comes last.
 // Wind: MIDIControl's notes come faster the stronger the wind, their periods shrink in a straight line (the fastest note
 // from 889 ms at 0 km/h to 110 ms at 24) and reach zero at about 27 km/h, from where it sends thousands of MIDI messages
 // a second and the page cannot keep up. So for it the wind is held at 24. Planes: from 1000 on MIDIControl has no third
@@ -646,7 +647,7 @@ const INLETS = {
     in4: ["windspeed", 0, 100], // km/h
     in5: ["planes", 0, 700],
     in6: ["seatempdeviation", 0, 2], // °C outside the usual range for the date
-    in7: ["seadistance", 0, 100], // km
+    in7: ["seadistance"], // km, any number: the patch takes 100 and more (and less than 0) alike, and nothing blows up
   },
 };
 
@@ -670,10 +671,22 @@ const CEILING = 0.7;
 // needs no leveling, only to be brought up to about the level of the compressed AirSynth. Its three pairs of outputs add
 // up to what its one stereo output was, so each pair is brought up by the same amount.
 const VARIOUS_VOLUME = 3;
-// The mixer: "various" has six outputs, that is three stereo pairs, and with AirSynth that makes four pairs. Each pair
-// is a strip with a volume and an on/off switch (the controls are on the "try me" page). The strips are numbered from 1,
-// the pairs of "various" first. A volume of DEFAULT_VOLUME gives the level the sound was set at; the volume works on a
-// curve (its square), which is finer at the quiet end, up to 6 dB above that level.
+// The four instruments, in the order they stand on the "try me" page (and the strips of the mixer are numbered): the
+// audio each one is, the colour of its column and the data it takes (named as in INLETS). "various" has six outputs,
+// that is three stereo pairs, and with the pair of AirSynth that makes four pairs. Air is AirSynth, which plays what
+// MIDIControl makes of the planes, the wind and the air temperature, so it takes those too. The others are the pairs of
+// "various", in the order of its outputs; SeaBass is the one that follows the distance from the sea. The data of the
+// others is a guess from the names and from what each pair reacts to: the wind and the planes are the rhythm, the air
+// temperature and the dust are the land.
+const INSTRUMENTS = [
+  { name: "Air", audio: "synth", color: "#cfcfcf", data: ["planes", "windspeed", "temperature", "humidity", "tempdeviation"] },
+  { name: "Rythm", audio: 0, color: "#ffffff", data: ["windspeed", "planes"] },
+  { name: "SeaBass", audio: 1, color: "#78a9e6", data: ["seatempdeviation", "seadistance"] },
+  { name: "inLand", audio: 2, color: "#b99a2e", data: ["tempdeviation", "pm25", "pm10"] },
+];
+// The mixer: each instrument is a strip with a volume and an on/off switch (the controls are on the "try me" page). A
+// volume of DEFAULT_VOLUME gives the level the sound was set at; the volume works on a curve (its square), which is
+// finer at the quiet end, up to 6 dB above that level.
 const VARIOUS_PAIRS = 3;
 const DEFAULT_VOLUME = 0.7;
 // AirSynth is very quiet while it plays single notes (a note alone peaks at 0.0005; it takes seconds of playing for it to
@@ -702,26 +715,29 @@ synthBoost.gain.value = SYNTH_VOLUME;
 const variousGain = audioContext.createGain();
 variousGain.gain.value = 0;
 
-// The strips of the mixer: the pairs of "various" (1 to 3), then AirSynth (4). A strip is a gain and its settings.
-const strips = Array.from({ length: VARIOUS_PAIRS + 1 }, (_, index) => ({
+// The strips of the mixer, one for each instrument. A strip is a gain and its settings.
+const strips = INSTRUMENTS.map((instrument) => ({
   gain: audioContext.createGain(),
-  trim: index < VARIOUS_PAIRS ? VARIOUS_VOLUME : 1, // brings the pair to the level the sound was set at
+  trim: instrument.audio === "synth" ? 1 : VARIOUS_VOLUME, // brings the instrument to the level the sound was set at
   volume: DEFAULT_VOLUME,
   on: true,
 }));
 const stripLevel = (strip) => (strip.on ? strip.trim * 2 * strip.volume ** 2 : 0);
 for (const strip of strips) strip.gain.gain.value = stripLevel(strip);
 
+// The strip of the audio "synth" (AirSynth) or of a pair of "various" (0 to 2)
+const stripOf = (audio) => strips[INSTRUMENTS.findIndex((instrument) => instrument.audio === audio)];
+
 // A change is smoothed over a few milliseconds, so that it does not click
 function updateStrip(strip) {
   strip.gain.gain.setTargetAtTime(stripLevel(strip), audioContext.currentTime, 0.02);
 }
 
-const synthStrip = strips[VARIOUS_PAIRS];
+const synthStrip = stripOf("synth");
 leveler.connect(synthStrip.gain);
 synthStrip.gain.connect(fadeGain);
 fadeGain.connect(masterGain);
-for (const strip of strips.slice(0, VARIOUS_PAIRS)) strip.gain.connect(variousGain);
+for (let pair = 0; pair < VARIOUS_PAIRS; pair++) stripOf(pair).gain.connect(variousGain);
 variousGain.connect(masterGain);
 masterGain.connect(ceiling);
 ceiling.connect(audioContext.destination);
@@ -767,7 +783,7 @@ async function setupSound() {
       const merger = audioContext.createChannelMerger(2);
       splitter.connect(merger, 2 * pair, 0);
       splitter.connect(merger, 2 * pair + 1, 1);
-      merger.connect(strips[pair].gain);
+      merger.connect(stripOf(pair).gain);
     }
     devices.control.messageEvent.subscribe(receiveFromControl);
     sendSoundData(); // data that arrived while the patches were loading
@@ -926,36 +942,43 @@ function startDebugPanel() {
       `audio    ${audioContext.state}, sound gates: AirSynth ${fadeGain.gain.value.toFixed(2)}, various ${variousGain.gain.value.toFixed(2)}`,
       ...inlets,
       `out1     ${midiStats.bytes} bytes → ${midiStats.messages} MIDI messages, last: ${midiStats.last}`,
-      `mixer    ${strips.map((strip, index) => `${index + 1} ${strip.on ? "on" : "off"} ${strip.volume.toFixed(2)}`).join("   ")}`,
-      `AirSynth output (strip ${VARIOUS_PAIRS + 1})  ${meters.synth()[0]}`,
-      ...meters.various().map((levels, pair) => `various pair ${pair + 1} (strip ${pair + 1})  ${levels}`),
+      `mixer    ${strips.map((strip, index) => `${INSTRUMENTS[index].name} ${strip.on ? "on" : "off"} ${strip.volume.toFixed(2)}`).join("   ")}`,
+      `AirSynth output (${INSTRUMENTS.find((instrument) => instrument.audio === "synth").name})  ${meters.synth()[0]}`,
+      ...meters.various().map((levels, pair) => `various pair ${pair + 1} (${INSTRUMENTS.find((instrument) => instrument.audio === pair).name})  ${levels}`),
     ].join("\n");
   }, 150);
 }
 
 // ── Try me ────────────────────────────────────────────────────────────────────
 
-// The data the sound is made of, in the order they are shown, with the range of each (the ranges the patches are built
-// for, see INLETS) and the number it starts at. The names are the ones INLETS uses.
-const TRY_DATA = [
-  { name: "planes", label: "Planes in the air", unit: "", min: 0, max: 700, step: 1, start: 120 },
-  { name: "windspeed", label: "Wind speed", unit: "km/h", min: 0, max: 100, step: 1, start: 10 },
-  { name: "temperature", label: "Air temperature", unit: "°C", min: -30, max: 45, step: 0.1, start: 15 },
-  { name: "humidity", label: "Humidity", unit: "%", min: 0, max: 100, step: 1, start: 60 },
-  { name: "tempdeviation", label: "Air temperature off normal", unit: "°C", min: 0, max: 4, step: 0.1, start: 1 },
-  { name: "pm25", label: "PM2.5", unit: "µg/m³", min: 0, max: 100, step: 0.1, start: 10 },
-  { name: "pm10", label: "PM10", unit: "µg/m³", min: 0, max: 150, step: 0.1, start: 20 },
-  { name: "seatempdeviation", label: "Sea temperature off normal", unit: "°C", min: 0, max: 2, step: 0.1, start: 0.5 },
-  { name: "seadistance", label: "Distance from the sea", unit: "km", min: 0, max: 100, step: 1, start: 50 },
-];
+// The data the sound is made of (the names are the ones INLETS and INSTRUMENTS use): the range of each, which is the
+// range the patches are built for, the range of its slider and the number it starts at. A field takes only numbers in
+// its range, and a range with no end takes any number: the distance from the sea does, and its slider goes from 0 to 100.
+const TRY_DATA = {
+  planes: { label: "Planes in the air", unit: "", min: 0, max: 700, step: 1, start: 120 },
+  windspeed: { label: "Wind speed", unit: "km/h", min: 0, max: 100, step: 1, start: 10 },
+  temperature: { label: "Air temperature", unit: "°C", min: -30, max: 45, step: 0.1, start: 15 },
+  humidity: { label: "Humidity", unit: "%", min: 0, max: 100, step: 1, start: 60 },
+  tempdeviation: { label: "Air temperature off normal", unit: "°C", min: 0, max: 4, step: 0.1, start: 1 },
+  pm25: { label: "PM2.5", unit: "µg/m³", min: 0, max: 100, step: 0.1, start: 10 },
+  pm10: { label: "PM10", unit: "µg/m³", min: 0, max: 150, step: 0.1, start: 20 },
+  seatempdeviation: { label: "Sea temperature off normal", unit: "°C", min: 0, max: 2, step: 0.1, start: 0.5 },
+  seadistance: { label: "Distance from the sea", unit: "km", min: -Infinity, max: Infinity, slider: [0, 100], step: 1, start: 50 },
+};
 
-const tryStripsEl = document.getElementById("try-strips");
-const tryDataEl = document.getElementById("try-data");
+const tryColumnsEl = document.getElementById("try-columns");
 const tryNextButton = document.getElementById("try-next");
 const stripControls = []; // the switch and the slider of each strip of the mixer
-const dataControls = new Map(); // the field and the slider of each piece of data
+const dataControls = new Map(); // piece of data → its fields and sliders (the same piece can stand under more than one instrument)
+let datumCount = 0; // gives every field its own id
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+// "0 to 700 km/h", or "km, any number" for a field with no range
+const rangeText = ({ min, max, unit }) => {
+  if (Number.isFinite(min) || Number.isFinite(max)) return `${min} to ${max}${unit ? ` ${unit}` : ""}`;
+  return unit ? `${unit}, any number` : "any number";
+};
 
 // Shows the state of a strip: the label of its switch and the position of its slider
 function showStrip(index) {
@@ -965,15 +988,90 @@ function showStrip(index) {
   slider.value = strips[index].volume;
 }
 
-function buildTry() {
-  strips.forEach((strip, index) => {
-    const cell = document.createElement("section");
-    cell.className = "column strip";
-    cell.setAttribute("aria-label", `Output ${index + 1}`);
+// Sets a piece of data: every field and slider that shows it shows the new number (but the one it came from, which the
+// user is using), and the sound gets it
+function setDatum(name, value, source) {
+  for (const control of dataControls.get(name)) {
+    if (control === source) continue;
+    control.field.value = value;
+    control.slider.value = value;
+  }
+  setSoundData({ [name]: value });
+}
 
+// A piece of data under an instrument: its name, its range, a field to type in and a slider to drag
+function buildDatum(name) {
+  const item = TRY_DATA[name];
+  const id = `try-datum-${datumCount++}`;
+  const cell = document.createElement("div");
+  cell.className = "datum";
+
+  const label = document.createElement("label");
+  label.htmlFor = id;
+  label.textContent = item.label;
+
+  const range = document.createElement("span");
+  range.className = "datum-range";
+  range.textContent = rangeText(item);
+
+  const field = document.createElement("input");
+  field.id = id;
+  field.type = "number";
+  if (Number.isFinite(item.min)) field.min = item.min;
+  if (Number.isFinite(item.max)) field.max = item.max;
+  field.step = item.step;
+  field.inputMode = "decimal";
+
+  const slider = document.createElement("input");
+  slider.type = "range";
+  [slider.min, slider.max] = item.slider ?? [item.min, item.max];
+  slider.step = item.step;
+  slider.setAttribute("aria-label", `${item.label}, slider`);
+
+  const control = { field, slider };
+  if (!dataControls.has(name)) dataControls.set(name, []);
+  dataControls.get(name).push(control);
+
+  // Every number that makes sense is sent as it is typed (held to the range); the field is only tidied up when the
+  // typing is over
+  field.addEventListener("input", () => {
+    const value = Number(field.value);
+    if (field.value.trim() === "" || Number.isNaN(value)) return;
+    const held = clamp(value, item.min, item.max);
+    slider.value = held;
+    setDatum(name, held, control);
+  });
+  field.addEventListener("change", () => {
+    const value = Number(field.value);
+    field.value = field.value.trim() === "" || Number.isNaN(value) ? soundData[name] : clamp(value, item.min, item.max);
+  });
+  slider.addEventListener("input", () => {
+    field.value = slider.value;
+    setDatum(name, Number(slider.value), control);
+  });
+
+  cell.append(label, range, field, slider);
+  return cell;
+}
+
+// One column for each instrument: its number and name, its switch and volume, and the data it takes
+function buildTry() {
+  INSTRUMENTS.forEach((instrument, index) => {
+    const strip = strips[index];
+    const column = document.createElement("section");
+    column.className = "column instrument";
+    column.style.setProperty("--tint", instrument.color);
+    column.setAttribute("aria-label", instrument.name);
+
+    const head = document.createElement("div");
+    head.className = "instrument-head";
     const number = document.createElement("p");
-    number.className = "strip-number";
+    number.className = "instrument-number";
     number.textContent = index + 1;
+    const name = document.createElement("p");
+    name.className = "instrument-name";
+    name.textContent = instrument.name;
+    head.append(number, name);
 
     const toggle = document.createElement("button");
     toggle.type = "button";
@@ -987,73 +1085,30 @@ function buildTry() {
     const slider = document.createElement("input");
     slider.type = "range";
     [slider.min, slider.max, slider.step] = [0, 1, 0.01];
-    slider.setAttribute("aria-label", `Volume of output ${index + 1}`);
+    slider.setAttribute("aria-label", `Volume of ${instrument.name}`);
     slider.addEventListener("input", () => {
       strip.volume = Number(slider.value);
       updateStrip(strip);
     });
 
-    cell.append(number, toggle, slider);
-    tryStripsEl.append(cell);
+    const mix = document.createElement("div");
+    mix.className = "instrument-mix";
+    mix.append(toggle, slider);
+
+    column.append(head, mix, ...instrument.data.map(buildDatum));
+    tryColumnsEl.append(column);
     stripControls.push({ toggle, slider });
     showStrip(index);
   });
-
-  for (const item of TRY_DATA) {
-    const cell = document.createElement("div");
-    cell.className = "column datum";
-
-    const label = document.createElement("label");
-    label.htmlFor = `try-${item.name}`;
-    label.textContent = item.label;
-
-    const range = document.createElement("span");
-    range.className = "datum-range";
-    range.textContent = `${item.min} to ${item.max}${item.unit ? ` ${item.unit}` : ""}`;
-
-    const field = document.createElement("input");
-    field.id = `try-${item.name}`;
-    field.type = "number";
-    [field.min, field.max, field.step] = [item.min, item.max, item.step];
-    field.inputMode = "decimal";
-
-    const slider = document.createElement("input");
-    slider.type = "range";
-    [slider.min, slider.max, slider.step] = [item.min, item.max, item.step];
-    slider.setAttribute("aria-label", `${item.label}, slider`);
-
-    // Every number that makes sense is sent as it is typed (held to the range); the field is only tidied up when the
-    // typing is over
-    field.addEventListener("input", () => {
-      const value = Number(field.value);
-      if (field.value.trim() === "" || Number.isNaN(value)) return;
-      const held = clamp(value, item.min, item.max);
-      slider.value = held;
-      setSoundData({ [item.name]: held });
-    });
-    field.addEventListener("change", () => {
-      const value = Number(field.value);
-      field.value = field.value.trim() === "" || Number.isNaN(value) ? slider.value : clamp(value, item.min, item.max);
-    });
-    slider.addEventListener("input", () => {
-      field.value = slider.value;
-      setSoundData({ [item.name]: Number(slider.value) });
-    });
-
-    cell.append(label, range, field, slider);
-    tryDataEl.append(cell);
-    dataControls.set(item.name, { field, slider });
-  }
 }
 
 // The page opens with every piece of data at its starting number, and the sound comes in with them
 function openTry() {
-  for (const item of TRY_DATA) {
-    const { field, slider } = dataControls.get(item.name);
-    field.value = slider.value = item.start;
+  for (const [name, item] of Object.entries(TRY_DATA)) {
+    for (const { field, slider } of dataControls.get(name) ?? []) field.value = slider.value = item.start;
   }
   showView("try");
-  setSoundData(Object.fromEntries(TRY_DATA.map((item) => [item.name, item.start])));
+  setSoundData(Object.fromEntries(Object.entries(TRY_DATA).map(([name, item]) => [name, item.start])));
   fadeSound(1, 0.3);
 }
 

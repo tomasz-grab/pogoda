@@ -306,21 +306,16 @@ h1 {
   color: inherit;
 }
 
-/* Try me: the page where the user plays the data. The four outputs and the pieces of data sit in the same boxed grid as
-   the result page */
+/* Try me: the page where the user plays the data. The four instruments are columns of the same boxed grid as the result
+   page, each in its own colour */
 .lead {
   max-width: 520px;
   margin: 0;
 }
 
-.section-label {
-  margin: 32px 0 2px;
-  font-size: 12px;
-  font-weight: 700;
-}
-
 .section-hint {
-  margin: 0 0 12px;
+  max-width: 520px;
+  margin: 8px 0 24px;
   font-size: 12px;
   color: #6e6e6e;
 }
@@ -370,19 +365,34 @@ input[type="range"]:focus-visible {
   outline-offset: 4px;
 }
 
-.strip {
+/* An instrument: its colour (--tint, set in app.js), its number and name, its switch and volume, then the data it takes */
+.column.instrument {
+  background: var(--tint, #fff);
+}
+
+.instrument-head {
+  padding: 12px 12px 0;
+}
+
+.instrument-number {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.instrument-name {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.instrument-mix {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 12px;
-}
-
-.strip-number {
-  margin: 0;
-  font-size: 34px;
-  font-weight: 300;
-  line-height: 1;
-  letter-spacing: -0.02em;
 }
 
 /* On: black. Off: white, with the line of the box */
@@ -408,15 +418,13 @@ input[type="range"]:focus-visible {
   outline-offset: 3px;
 }
 
-.columns.data {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
+/* A piece of data under an instrument: a line above it, from edge to edge of the column */
 .datum {
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
+  border-top: 1px solid #000;
 }
 
 .datum label {
@@ -424,9 +432,10 @@ input[type="range"]:focus-visible {
   font-weight: 700;
 }
 
+/* Dark enough to read on every colour */
 .datum-range {
   font-size: 12px;
-  color: #6e6e6e;
+  color: rgba(0, 0, 0, 0.65);
 }
 
 .datum input[type="number"] {
@@ -570,19 +579,15 @@ footer a {
   }
 }
 
-/* Narrower screens: the four columns wrap into two rows of two (the four outputs of the try me page stay in a row) */
+/* Narrower screens: the four columns wrap into two rows of two */
 @media (max-width: 720px) {
-  .columns,
-  .columns.data {
+  .columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .columns.strips {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-/* Phones: the columns stack, and the list goes under the map */
+/* Phones: the columns of the result page stack, and the list goes under the map. The four instruments of the try me
+   page stay two by two. */
 @media (max-width: 560px) {
   .pick {
     grid-template-columns: minmax(0, 1fr);
@@ -592,17 +597,19 @@ footer a {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .columns.data {
+  .columns.instruments {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .columns.strips {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+  .instrument-head,
+  .instrument-mix,
+  .datum {
+    padding-left: 8px;
+    padding-right: 8px;
   }
 
-  .strip,
-  .datum {
-    padding: 8px;
+  .instrument-name {
+    font-size: 22px;
   }
 
   .datum input[type="number"] {
@@ -611,7 +618,7 @@ footer a {
 }
 
 @media (max-width: 340px) {
-  .columns.data {
+  .columns.instruments {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -20,21 +20,16 @@
   </section>
 
   <main id="app" class="app" hidden>
-    <!-- Page 2: try me. The user plays the data and hears what each number does: the four pairs of outputs have a
-         volume and a switch each, and every piece of data has a field. "next" goes on to the world. Both lists are
-         made in app.js. -->
+    <!-- Page 2: try me. The user plays the data and hears what each number does. One column for each of the four
+         instruments, in its own colour: its switch and volume, and the data it takes, each with a field and a slider.
+         "next" goes on to the world. The columns are made in app.js. -->
     <section id="try-view" hidden>
       <h1>Try me</h1>
 
       <p class="lead">The sound is made of the data of a place. Here you set the data yourself and hear what each number does.</p>
+      <p class="section-hint">Four instruments. Switch each one on or off, set how loud it is, and change the numbers under it: type one or drag the line, and it is heard at once.</p>
 
-      <p class="section-label">Sound</p>
-      <p class="section-hint">Four outputs. Switch each one on or off, and set how loud it is.</p>
-      <div id="try-strips" class="columns strips"></div>
-
-      <p class="section-label">Data</p>
-      <p class="section-hint">Type a number or drag the line. What you change is heard at once.</p>
-      <div id="try-data" class="columns data"></div>
+      <div id="try-columns" class="columns instruments"></div>
 
       <!-- A bar that stays at the bottom of the window, so that "next" is always in reach -->
       <div class="bar">

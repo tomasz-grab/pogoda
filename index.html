@@ -20,17 +20,26 @@
   </section>
 
   <main id="app" class="app" hidden>
-    <!-- Page 2: choose a place somewhere in the world, from the map or from the places with unusual weather.
-         Its data is shown on the result page below, with a 20 second countdown. -->
+    <!-- Page 2: choose a place: type your city, click the map or pick one of the places with unusual weather.
+         Its data is shown on the result page below. -->
     <section id="pick-view">
       <h1>Weather</h1>
+
+      <!-- The suggestions float over what is below, so the page does not jump while typing -->
+      <div class="search-box">
+        <form id="search-form" class="search" autocomplete="off">
+          <input id="city-input" type="text" placeholder="Type your city" autocomplete="off" spellcheck="false" lang="en" required>
+          <button type="submit">Search</button>
+        </form>
+        <ul id="suggestions" class="suggestions" hidden></ul>
+      </div>
 
       <p id="status" class="status" role="status"></p>
 
       <!-- The map and, beside it, a short list of places with unusual weather right now -->
       <div class="pick">
         <div>
-          <p class="hint">Click anywhere on the map</p>
+          <p class="hint">Or click anywhere on the map</p>
           <div id="map" class="map"></div>
         </div>
 
@@ -44,26 +53,9 @@
       </div>
     </section>
 
-    <!-- Page 3: when the countdown ends the world fades away and this fades in: where is the user? -->
-    <section id="locate-view" hidden>
-      <h2 class="place">Where are you now?</h2>
-
-      <form id="search-form" class="search" autocomplete="off">
-        <input id="city-input" type="text" placeholder="Type your city" autocomplete="off" spellcheck="false" lang="en" required>
-        <button type="submit">Search</button>
-      </form>
-      <ul id="suggestions" class="suggestions" hidden></ul>
-
-      <p id="locate-status" class="status" role="status"></p>
-    </section>
-
-    <!-- Result page: the data of a place. First for the place chosen in the world (with the countdown),
-         later for the place where the user is (without it) -->
+    <!-- Result page: the data of the place that was chosen -->
     <section id="result-view" hidden>
-      <div class="result-top">
-        <button type="button" id="back" class="link">← Choose another place</button>
-        <p id="countdown" class="countdown" hidden>Your turn in <span id="countdown-seconds" class="countdown-seconds">20</span> s</p>
-      </div>
+      <button type="button" id="back" class="link">← Choose another place</button>
 
       <h2 id="place" class="place"></h2>
 

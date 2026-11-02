@@ -8,28 +8,20 @@ const SUGGEST_MIN_LENGTH = 2;
 const SUGGEST_COUNT = 5;
 
 const TITLE_WORDS = ["NOW,", "WARMING"];
-const COUNTDOWN_SECONDS = 20;
-const FADE_MS = 1200; // how long one page takes to fade away, and the next to fade in
 
-// The pages: 1 intro, then 2 pick (a place in the world) and result (its data, with the countdown),
-// then 3 locate (where is the user?) and result again (the user's own data)
+// The pages: 1 intro, 2 pick (type a city, click the map or choose from the list) and 3 result (the data of that place)
 const introView = document.getElementById("intro-view");
 const introTitleEl = document.getElementById("intro-title");
 const startButton = document.getElementById("start-button");
 const appEl = document.getElementById("app");
 const pickView = document.getElementById("pick-view");
-const locateView = document.getElementById("locate-view");
 const resultView = document.getElementById("result-view");
 const form = document.getElementById("search-form");
 const input = document.getElementById("city-input");
 const suggestionsEl = document.getElementById("suggestions");
 const statusEl = document.getElementById("status");
-const locateStatusEl = document.getElementById("locate-status");
 const backButton = document.getElementById("back");
-const countdownEl = document.getElementById("countdown");
-const countdownSecondsEl = document.getElementById("countdown-seconds");
 
-document.documentElement.style.setProperty("--fade", `${FADE_MS}ms`);
 const localTimeEl = document.getElementById("local-time");
 const planesCountEl = document.getElementById("planes-count");
 const planesUpdatedEl = document.getElementById("planes-updated");
@@ -45,11 +37,10 @@ let marker = null;
 
 let currentView = "intro";
 
-// Messages go to the page that is showing: the map page or the "where are you" page
+// Messages about the place being looked up go under the search line
 function setStatus(message, isError = false) {
-  const element = currentView === "locate" ? locateStatusEl : statusEl;
-  element.textContent = message;
-  element.classList.toggle("error", isError);
+  statusEl.textContent = message;
+  statusEl.classList.toggle("error", isError);
 }
 
 async function fetchJson(url, params) {
@@ -415,88 +406,41 @@ async function loadSea(city) {
   }
 }
 
-const VIEWS = { intro: introView, pick: pickView, result: resultView, locate: locateView };
+const VIEWS = { intro: introView, pick: pickView, result: resultView };
 
 function showView(name) {
   currentView = name;
   for (const [key, element] of Object.entries(VIEWS)) element.hidden = key !== name;
   appEl.hidden = name === "intro";
   window.scrollTo(0, 0);
-  if (name === "pick") map?.invalidateSize();
-}
-
-// Fades the page that is showing away, then fades the next one in. With reduced motion it simply switches.
-function fadeTo(name) {
-  const leaving = VIEWS[currentView];
-  const entering = VIEWS[name];
-  const animate = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  leaving.classList.add("fade-out");
-  setTimeout(() => {
-    leaving.classList.remove("fade-out");
-    showView(name);
-    if (animate) {
-      entering.classList.add("fade-in");
-      entering.addEventListener("animationend", () => entering.classList.remove("fade-in"), { once: true });
-    }
-    if (name === "locate") input.focus();
-  }, animate ? FADE_MS : 0);
-}
-
-// ── Countdown: how long the data of the world stays before it is the user's turn ─
-
-let countdownTimer = null;
-
-function clearCountdown() {
-  clearInterval(countdownTimer);
-  countdownTimer = null;
-}
-
-function startCountdown() {
-  clearCountdown();
-  const endsAt = Date.now() + COUNTDOWN_SECONDS * 1000;
-  countdownEl.hidden = false;
-
-  const tick = () => {
-    const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
-    countdownSecondsEl.textContent = remaining;
-    if (remaining === 0) {
-      clearCountdown();
-      hideDataSound(FADE_MS / 1000); // the sound fades away together with the data
-      fadeTo("locate");
-    }
-  };
-  tick();
-  countdownTimer = setInterval(tick, 250);
-}
-
-// stage "world": the place picked on the map page (countdown, then it is the user's turn)
-// stage "user": the place the user typed (no countdown)
-function showResult(stage) {
-  backButton.textContent = stage === "world" ? "← Choose another place" : "← Start over";
-  showView("result");
-  if (stage === "world") {
-    startCountdown();
-  } else {
-    clearCountdown();
-    countdownEl.hidden = true;
+  if (name === "pick") {
+    map?.invalidateSize();
+    // The search line is ready to type in, as long as a keyboard is the way in (on a phone it would cover the map)
+    if (matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
   }
 }
 
+// ── Result page ───────────────────────────────────────────────────────────────
+
+let openToken = 0; // the place opened last wins: a slower earlier one is dropped when it arrives
+
 // Accepts a city or a promise of one
 async function openCity(cityOrPromise) {
-  const stage = currentView === "locate" ? "user" : "world";
+  const token = ++openToken;
   setStatus("Loading…");
   try {
     const city = await cityOrPromise;
+    if (token !== openToken) return;
     const [weather, air] = await Promise.all([fetchWeather(city), fetchAirQuality(city)]);
+    if (token !== openToken) return;
     renderCity(city, weather, air);
     loadNormal(city, weather);
     loadSea(city);
     watchPlanes(city);
     setStatus("");
-    showResult(stage);
+    showView("result");
   } catch (error) {
+    if (token !== openToken) return;
     marker?.remove();
     const message = error instanceof TypeError ? "Can't reach the weather service." : error.message;
     setStatus(message, true);
@@ -504,7 +448,6 @@ async function openCity(cityOrPromise) {
 }
 
 backButton.addEventListener("click", () => {
-  clearCountdown();
   hideDataSound(0.2);
   clearTimeout(planesTimer);
   planesCity = null;
@@ -514,7 +457,6 @@ backButton.addEventListener("click", () => {
   marker?.remove();
   input.value = "";
   statusEl.textContent = "";
-  locateStatusEl.textContent = "";
   showView("pick");
 });
 
@@ -895,14 +837,13 @@ function fadeSound(target, seconds) {
   }
 }
 
-// A page of data is showing and the plane count of its place has arrived: the synth is heard. The counts keep coming
-// every few seconds, also while the page fades away, and must not bring the sound back then.
+// A page of data is showing and the plane count of its place has arrived: the synth is heard
 function showDataSound() {
-  if (currentView !== "result" || VIEWS.result.classList.contains("fade-out")) return;
+  if (currentView !== "result") return;
   fadeSound(1, 0.05);
 }
 
-// The page of data goes away: the sound fades out in the time the page takes to fade
+// The page of data goes away: the sound fades out
 function hideDataSound(fadeSeconds) {
   fadeSound(0, fadeSeconds);
 }

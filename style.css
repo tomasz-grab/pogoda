@@ -163,10 +163,21 @@ h1 {
   outline: none;
 }
 
+/* The suggestions float under the search line, over whatever is below it, so nothing jumps while typing */
+.search-box {
+  position: relative;
+}
+
 .suggestions {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 1100; /* above the map and its controls */
   margin: 0;
   padding: 0;
   list-style: none;
+  background: #fff;
 }
 
 .suggestions button {
@@ -290,61 +301,6 @@ h1 {
 
 .map .leaflet-control-attribution a {
   color: inherit;
-}
-
-/* Fading between the pages (--fade is set from FADE_MS in app.js) */
-.fade-out {
-  animation: fade-out var(--fade, 1200ms) ease forwards;
-  pointer-events: none;
-}
-
-.fade-in {
-  animation: fade-in var(--fade, 1200ms) ease forwards;
-}
-
-@keyframes fade-out {
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .fade-out,
-  .fade-in {
-    animation: none;
-  }
-}
-
-/* The back link on the left and the countdown on the right */
-.result-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 16px;
-}
-
-.countdown {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 700;
-  text-align: right;
-}
-
-.countdown-seconds {
-  display: inline-block;
-  min-width: 1.4em;
-  margin: 0 2px;
-  font-size: 34px;
-  font-weight: 300;
-  letter-spacing: -0.02em;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
 }
 
 /* The only large text on the page: place and country */

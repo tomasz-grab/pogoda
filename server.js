@@ -67,11 +67,11 @@ const STATIC_FILES = {
   "/app.js": ["app.js", "text/javascript"],
   // the three RNBO patches that make the sound: MIDIControl (the data in, MIDI out), AirSynth (MIDI and data in, sound out)
   // and the "various" synth (data in, sound out), which plays the two recordings below
-  "/261102_2/MIDIControl_261102_2.export.json": ["261102_2/MIDIControl_261102_2.export.json", "application/json"],
-  "/261102_2/AirSynth261102_2.export.json": ["261102_2/AirSynth261102_2.export.json", "application/json"],
-  "/261102_2/various_2.export.json": ["261102_2/various_2.export.json", "application/json"],
-  "/261102_2/media/forest.mp3": ["261102_2/media/forest.mp3", "audio/mpeg"],
-  "/261102_2/media/sea.mp3": ["261102_2/media/sea.mp3", "audio/mpeg"],
+  "/261102_3/MIDIControl_261102_3.export.json": ["261102_3/MIDIControl_261102_3.export.json", "application/json"],
+  "/261102_3/AirSynth261102_3.export.json": ["261102_3/AirSynth261102_3.export.json", "application/json"],
+  "/261102_3/various_3.export.json": ["261102_3/various_3.export.json", "application/json"],
+  "/261102_3/media/forest.mp3": ["261102_3/media/forest.mp3", "audio/mpeg"],
+  "/261102_3/media/sea.mp3": ["261102_3/media/sea.mp3", "audio/mpeg"],
 };
 
 function planesRequest(lat, lon) {

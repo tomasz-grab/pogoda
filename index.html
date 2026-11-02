@@ -20,7 +20,29 @@
   </section>
 
   <main id="app" class="app" hidden>
-    <!-- Page 2: choose a place: type your city, click the map or pick one of the places with unusual weather.
+    <!-- Page 2: try me. The user plays the data and hears what each number does: the four pairs of outputs have a
+         volume and a switch each, and every piece of data has a field. "next" goes on to the world. Both lists are
+         made in app.js. -->
+    <section id="try-view" hidden>
+      <h1>Try me</h1>
+
+      <p class="lead">The sound is made of the data of a place. Here you set the data yourself and hear what each number does.</p>
+
+      <p class="section-label">Sound</p>
+      <p class="section-hint">Four outputs. Switch each one on or off, and set how loud it is.</p>
+      <div id="try-strips" class="columns strips"></div>
+
+      <p class="section-label">Data</p>
+      <p class="section-hint">Type a number or drag the line. What you change is heard at once.</p>
+      <div id="try-data" class="columns data"></div>
+
+      <!-- A bar that stays at the bottom of the window, so that "next" is always in reach -->
+      <div class="bar">
+        <button type="button" id="try-next" class="link next">next <span aria-hidden="true">→</span></button>
+      </div>
+    </section>
+
+    <!-- Page 3: choose a place: type your city, click the map or pick one of the places with unusual weather.
          Its data is shown on the result page below. -->
     <section id="pick-view">
       <h1>Weather</h1>
@@ -53,7 +75,7 @@
       </div>
     </section>
 
-    <!-- Result page: the data of the place that was chosen -->
+    <!-- Page 4: the data of the place that was chosen -->
     <section id="result-view" hidden>
       <button type="button" id="back" class="link">← Choose another place</button>
 

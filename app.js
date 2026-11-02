@@ -9,11 +9,13 @@ const SUGGEST_COUNT = 5;
 
 const TITLE_WORDS = ["NOW,", "WARMING"];
 
-// The pages: 1 intro, 2 pick (type a city, click the map or choose from the list) and 3 result (the data of that place)
+// The pages: 1 intro, 2 try me (play with the data), 3 pick (type a city, click the map or choose from the list) and
+// 4 result (the data of that place)
 const introView = document.getElementById("intro-view");
 const introTitleEl = document.getElementById("intro-title");
 const startButton = document.getElementById("start-button");
 const appEl = document.getElementById("app");
+const tryView = document.getElementById("try-view");
 const pickView = document.getElementById("pick-view");
 const resultView = document.getElementById("result-view");
 const form = document.getElementById("search-form");
@@ -406,7 +408,7 @@ async function loadSea(city) {
   }
 }
 
-const VIEWS = { intro: introView, pick: pickView, result: resultView };
+const VIEWS = { intro: introView, try: tryView, pick: pickView, result: resultView };
 
 function showView(name) {
   currentView = name;
@@ -600,14 +602,11 @@ function buildTitle() {
   });
 }
 
-startButton.addEventListener("click", () => {
-  fadeSound(0, 0.2); // the notes of the title end here; the next sound is the one of a page of data
-  showView("pick");
-});
+startButton.addEventListener("click", openTry); // the notes of the title end here; the next sound is the one of the data
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
-// Three RNBO patches exported from Max (the folder 261102_2) make the sound. The page feeds them with the data of the
+// Three RNBO patches exported from Max (the folder 261102_3) make the sound. The page feeds them with the data of the
 // place on the screen, in the units the page shows it in (the numbers are the inlets of the patches):
 //
 //   MIDIControl   in1 planes          in2 wind speed                        in3 air temperature     out1 ──▶ MIDI bytes ┐
@@ -618,15 +617,16 @@ startButton.addEventListener("click", () => {
 // MIDIControl turns the plane count (and the weather) into a sequence of MIDI notes. It sends them out of "out1" as a
 // stream of single bytes (144 47 50 means: note on, note 47, velocity 50; 144 47 0 switches note 47 off), so the page
 // puts the bytes back together into MIDI messages and plays them on AirSynth. "various" is a synth of its own: it plays
-// two recordings (a forest and the sea, from the media folder) and the data decide how it sounds.
+// two recordings (a forest and the sea, from the media folder) and the data decide how it sounds. It has six outputs,
+// three stereo pairs; with the pair of AirSynth that makes four, and each is a strip of a little mixer (see strips).
 // The sound is heard on the pages of data and fades away with them.
 // The intro page has its own sound: the letters of the title play notes on AirSynth when they are hovered, and the
-// sound ends when "start" is clicked.
+// sound ends when "start" is clicked. The "try me" page that follows has the data in the user's hands.
 // Opening the page with ?debug shows what goes in and out of the patches.
 const PATCH_URLS = {
-  control: "261102_2/MIDIControl_261102_2.export.json",
-  synth: "261102_2/AirSynth261102_2.export.json",
-  various: "261102_2/various_2.export.json",
+  control: "261102_3/MIDIControl_261102_3.export.json",
+  synth: "261102_3/AirSynth261102_3.export.json",
+  various: "261102_3/various_3.export.json",
 };
 
 // Which data goes into which inlet of which patch (named as in PATCH_URLS). The range after the name is the one the
@@ -667,8 +667,15 @@ const LEVELER = { threshold: -40, knee: 0, ratio: 20, attack: 0.003, release: 0.
 const MASTER_VOLUME = 1.5;
 const CEILING = 0.7;
 // "various" plays recordings, so it is as steady as they are: it stays at a peak of 0.02 to 0.1 and does not grow. It
-// needs no leveling, only to be brought up to about the level of the compressed AirSynth.
+// needs no leveling, only to be brought up to about the level of the compressed AirSynth. Its three pairs of outputs add
+// up to what its one stereo output was, so each pair is brought up by the same amount.
 const VARIOUS_VOLUME = 3;
+// The mixer: "various" has six outputs, that is three stereo pairs, and with AirSynth that makes four pairs. Each pair
+// is a strip with a volume and an on/off switch (the controls are on the "try me" page). The strips are numbered from 1,
+// the pairs of "various" first. A volume of DEFAULT_VOLUME gives the level the sound was set at; the volume works on a
+// curve (its square), which is finer at the quiet end, up to 6 dB above that level.
+const VARIOUS_PAIRS = 3;
+const DEFAULT_VOLUME = 0.7;
 // AirSynth is very quiet while it plays single notes (a note alone peaks at 0.0005; it takes seconds of playing for it to
 // grow to 0.01 and more). Single notes are what the title, and a place with few planes, give it. So it goes into the
 // compressor 26 dB louder: that brings the single notes up and still keeps the loud playing, where it has grown by
@@ -694,15 +701,31 @@ const synthBoost = audioContext.createGain(); // AirSynth's level into the compr
 synthBoost.gain.value = SYNTH_VOLUME;
 const variousGain = audioContext.createGain();
 variousGain.gain.value = 0;
-const variousTrim = audioContext.createGain();
-variousTrim.gain.value = VARIOUS_VOLUME;
-leveler.connect(fadeGain);
+
+// The strips of the mixer: the pairs of "various" (1 to 3), then AirSynth (4). A strip is a gain and its settings.
+const strips = Array.from({ length: VARIOUS_PAIRS + 1 }, (_, index) => ({
+  gain: audioContext.createGain(),
+  trim: index < VARIOUS_PAIRS ? VARIOUS_VOLUME : 1, // brings the pair to the level the sound was set at
+  volume: DEFAULT_VOLUME,
+  on: true,
+}));
+const stripLevel = (strip) => (strip.on ? strip.trim * 2 * strip.volume ** 2 : 0);
+for (const strip of strips) strip.gain.gain.value = stripLevel(strip);
+
+// A change is smoothed over a few milliseconds, so that it does not click
+function updateStrip(strip) {
+  strip.gain.gain.setTargetAtTime(stripLevel(strip), audioContext.currentTime, 0.02);
+}
+
+const synthStrip = strips[VARIOUS_PAIRS];
+leveler.connect(synthStrip.gain);
+synthStrip.gain.connect(fadeGain);
 fadeGain.connect(masterGain);
-variousTrim.connect(variousGain);
+for (const strip of strips.slice(0, VARIOUS_PAIRS)) strip.gain.connect(variousGain);
 variousGain.connect(masterGain);
 masterGain.connect(ceiling);
 ceiling.connect(audioContext.destination);
-synthBoost.connect(LEVELING ? leveler : fadeGain);
+synthBoost.connect(LEVELING ? leveler : synthStrip.gain);
 const synthOutput = synthBoost; // where AirSynth is plugged in
 
 const devices = { control: null, synth: null, various: null }; // MIDIControl, AirSynth and "various", as in PATCH_URLS
@@ -735,7 +758,17 @@ async function setupSound() {
     Object.keys(PATCH_URLS).forEach((name, index) => (devices[name] = created[index]));
 
     devices.synth.node.connect(synthOutput);
-    devices.various.node.connect(variousTrim);
+    // The outputs of "various" are pairs (1+2, 3+4, 5+6), one strip of the mixer each
+    const outputs = devices.various.numOutputChannels;
+    if (outputs !== 2 * VARIOUS_PAIRS) console.warn(`"various" has ${outputs} outputs, ${2 * VARIOUS_PAIRS} were expected`);
+    const splitter = audioContext.createChannelSplitter(outputs);
+    devices.various.node.connect(splitter);
+    for (let pair = 0; pair < Math.min(VARIOUS_PAIRS, Math.floor(outputs / 2)); pair++) {
+      const merger = audioContext.createChannelMerger(2);
+      splitter.connect(merger, 2 * pair, 0);
+      splitter.connect(merger, 2 * pair + 1, 1);
+      merger.connect(strips[pair].gain);
+    }
     devices.control.messageEvent.subscribe(receiveFromControl);
     sendSoundData(); // data that arrived while the patches were loading
   } catch (error) {
@@ -857,10 +890,10 @@ function startDebugPanel() {
     + "color:#000;background:rgba(255,255,255,0.92);border:1px solid #000;pointer-events:none;white-space:pre";
   document.body.append(panel);
 
-  // A stereo level meter on the output of a patch, plugged in once the patch has loaded
-  const makeMeter = (patch) => {
-    const splitter = audioContext.createChannelSplitter(2);
-    const channels = [0, 1].map((channel) => {
+  // A level meter on every output of a patch, plugged in once the patch has loaded. It gives the level of each pair.
+  const makeMeter = (patch, outputs) => {
+    const splitter = audioContext.createChannelSplitter(outputs);
+    const channels = Array.from({ length: outputs }, (_, channel) => {
       const analyser = audioContext.createAnalyser();
       analyser.fftSize = 1024;
       splitter.connect(analyser, channel);
@@ -877,10 +910,10 @@ function startDebugPanel() {
         const peak = channel.samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
         channel.level = Math.max(peak, channel.level * 0.9); // falls slowly, so that short notes show
       }
-      return `L ${channels[0].level.toFixed(4)}   R ${channels[1].level.toFixed(4)}`;
+      return Array.from({ length: outputs / 2 }, (_, pair) => `L ${channels[2 * pair].level.toFixed(4)}   R ${channels[2 * pair + 1].level.toFixed(4)}`);
     };
   };
-  const meters = { synth: makeMeter("synth"), various: makeMeter("various") };
+  const meters = { synth: makeMeter("synth", 2), various: makeMeter("various", 2 * VARIOUS_PAIRS) };
 
   setInterval(() => {
     const files = Object.entries(PATCH_URLS).map(([patch, url]) => `${patch.padEnd(8)} ${url.split("/").pop()}  ${devices[patch] ? "loaded" : "loading…"}`);
@@ -893,13 +926,156 @@ function startDebugPanel() {
       `audio    ${audioContext.state}, sound gates: AirSynth ${fadeGain.gain.value.toFixed(2)}, various ${variousGain.gain.value.toFixed(2)}`,
       ...inlets,
       `out1     ${midiStats.bytes} bytes → ${midiStats.messages} MIDI messages, last: ${midiStats.last}`,
-      `AirSynth output  ${meters.synth()}`,
-      `various output   ${meters.various()}`,
+      `mixer    ${strips.map((strip, index) => `${index + 1} ${strip.on ? "on" : "off"} ${strip.volume.toFixed(2)}`).join("   ")}`,
+      `AirSynth output (strip ${VARIOUS_PAIRS + 1})  ${meters.synth()[0]}`,
+      ...meters.various().map((levels, pair) => `various pair ${pair + 1} (strip ${pair + 1})  ${levels}`),
     ].join("\n");
   }, 150);
 }
 
+// ── Try me ────────────────────────────────────────────────────────────────────
+
+// The data the sound is made of, in the order they are shown, with the range of each (the ranges the patches are built
+// for, see INLETS) and the number it starts at. The names are the ones INLETS uses.
+const TRY_DATA = [
+  { name: "planes", label: "Planes in the air", unit: "", min: 0, max: 700, step: 1, start: 120 },
+  { name: "windspeed", label: "Wind speed", unit: "km/h", min: 0, max: 100, step: 1, start: 10 },
+  { name: "temperature", label: "Air temperature", unit: "°C", min: -30, max: 45, step: 0.1, start: 15 },
+  { name: "humidity", label: "Humidity", unit: "%", min: 0, max: 100, step: 1, start: 60 },
+  { name: "tempdeviation", label: "Air temperature off normal", unit: "°C", min: 0, max: 4, step: 0.1, start: 1 },
+  { name: "pm25", label: "PM2.5", unit: "µg/m³", min: 0, max: 100, step: 0.1, start: 10 },
+  { name: "pm10", label: "PM10", unit: "µg/m³", min: 0, max: 150, step: 0.1, start: 20 },
+  { name: "seatempdeviation", label: "Sea temperature off normal", unit: "°C", min: 0, max: 2, step: 0.1, start: 0.5 },
+  { name: "seadistance", label: "Distance from the sea", unit: "km", min: 0, max: 100, step: 1, start: 50 },
+];
+
+const tryStripsEl = document.getElementById("try-strips");
+const tryDataEl = document.getElementById("try-data");
+const tryNextButton = document.getElementById("try-next");
+const stripControls = []; // the switch and the slider of each strip of the mixer
+const dataControls = new Map(); // the field and the slider of each piece of data
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+// Shows the state of a strip: the label of its switch and the position of its slider
+function showStrip(index) {
+  const { toggle, slider } = stripControls[index];
+  toggle.textContent = strips[index].on ? "on" : "off";
+  toggle.setAttribute("aria-pressed", String(strips[index].on));
+  slider.value = strips[index].volume;
+}
+
+function buildTry() {
+  strips.forEach((strip, index) => {
+    const cell = document.createElement("section");
+    cell.className = "column strip";
+    cell.setAttribute("aria-label", `Output ${index + 1}`);
+
+    const number = document.createElement("p");
+    number.className = "strip-number";
+    number.textContent = index + 1;
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "strip-toggle";
+    toggle.addEventListener("click", () => {
+      strip.on = !strip.on;
+      showStrip(index);
+      updateStrip(strip);
+    });
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    [slider.min, slider.max, slider.step] = [0, 1, 0.01];
+    slider.setAttribute("aria-label", `Volume of output ${index + 1}`);
+    slider.addEventListener("input", () => {
+      strip.volume = Number(slider.value);
+      updateStrip(strip);
+    });
+
+    cell.append(number, toggle, slider);
+    tryStripsEl.append(cell);
+    stripControls.push({ toggle, slider });
+    showStrip(index);
+  });
+
+  for (const item of TRY_DATA) {
+    const cell = document.createElement("div");
+    cell.className = "column datum";
+
+    const label = document.createElement("label");
+    label.htmlFor = `try-${item.name}`;
+    label.textContent = item.label;
+
+    const range = document.createElement("span");
+    range.className = "datum-range";
+    range.textContent = `${item.min} to ${item.max}${item.unit ? ` ${item.unit}` : ""}`;
+
+    const field = document.createElement("input");
+    field.id = `try-${item.name}`;
+    field.type = "number";
+    [field.min, field.max, field.step] = [item.min, item.max, item.step];
+    field.inputMode = "decimal";
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    [slider.min, slider.max, slider.step] = [item.min, item.max, item.step];
+    slider.setAttribute("aria-label", `${item.label}, slider`);
+
+    // Every number that makes sense is sent as it is typed (held to the range); the field is only tidied up when the
+    // typing is over
+    field.addEventListener("input", () => {
+      const value = Number(field.value);
+      if (field.value.trim() === "" || Number.isNaN(value)) return;
+      const held = clamp(value, item.min, item.max);
+      slider.value = held;
+      setSoundData({ [item.name]: held });
+    });
+    field.addEventListener("change", () => {
+      const value = Number(field.value);
+      field.value = field.value.trim() === "" || Number.isNaN(value) ? slider.value : clamp(value, item.min, item.max);
+    });
+    slider.addEventListener("input", () => {
+      field.value = slider.value;
+      setSoundData({ [item.name]: Number(slider.value) });
+    });
+
+    cell.append(label, range, field, slider);
+    tryDataEl.append(cell);
+    dataControls.set(item.name, { field, slider });
+  }
+}
+
+// The page opens with every piece of data at its starting number, and the sound comes in with them
+function openTry() {
+  for (const item of TRY_DATA) {
+    const { field, slider } = dataControls.get(item.name);
+    field.value = slider.value = item.start;
+  }
+  showView("try");
+  setSoundData(Object.fromEntries(TRY_DATA.map((item) => [item.name, item.start])));
+  fadeSound(1, 0.3);
+}
+
+// The mixer goes back to everything on, at the volume the sound was set at
+function resetStrips() {
+  strips.forEach((strip, index) => {
+    strip.on = true;
+    strip.volume = DEFAULT_VOLUME;
+    showStrip(index);
+    updateStrip(strip);
+  });
+}
+
+// On to the world: the sound of the numbers that were played fades out, and the places have their own
+tryNextButton.addEventListener("click", () => {
+  fadeSound(0, 0.2);
+  setTimeout(resetStrips, 300); // once nothing can be heard, so that an output that was switched off does not blip back
+  showView("pick");
+});
+
 buildTitle();
+buildTry();
 initMap();
 loadExtremes();
 setupSound();

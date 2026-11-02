@@ -107,13 +107,16 @@ h1 {
   font-size: 15px;
 }
 
-.start span {
+.start span,
+.next span {
   display: inline-block;
   transition: transform 0.15s;
 }
 
 .start:hover span,
-.start:focus-visible span {
+.start:focus-visible span,
+.next:hover span,
+.next:focus-visible span {
   transform: translateX(4px);
 }
 
@@ -303,6 +306,157 @@ h1 {
   color: inherit;
 }
 
+/* Try me: the page where the user plays the data. The four outputs and the pieces of data sit in the same boxed grid as
+   the result page */
+.lead {
+  max-width: 520px;
+  margin: 0;
+}
+
+.section-label {
+  margin: 32px 0 2px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.section-hint {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: #6e6e6e;
+}
+
+/* Sliders: a thin black line with a square handle */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 1px;
+  background: #000;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  background: #000;
+  border: none;
+  border-radius: 0;
+}
+
+input[type="range"]::-moz-range-track {
+  height: 1px;
+  background: #000;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  background: #000;
+  border: none;
+  border-radius: 0;
+}
+
+input[type="range"]:focus-visible {
+  outline: 1px dashed #000;
+  outline-offset: 4px;
+}
+
+.strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.strip-number {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+/* On: black. Off: white, with the line of the box */
+.strip-toggle {
+  padding: 6px 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: #000;
+  border: 1px solid #000;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.strip-toggle[aria-pressed="false"] {
+  color: #000;
+  background: #fff;
+}
+
+.strip-toggle:focus-visible {
+  outline: 1px dashed #000;
+  outline-offset: 3px;
+}
+
+.columns.data {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.datum {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+}
+
+.datum label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.datum-range {
+  font-size: 12px;
+  color: #6e6e6e;
+}
+
+.datum input[type="number"] {
+  width: 100%;
+  padding: 2px 0;
+  font: inherit;
+  font-size: 22px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #000;
+  background: none;
+  border: none;
+  border-bottom: 1px solid #000;
+  border-radius: 0;
+  outline: none;
+}
+
+/* "next" is on a bar that stays at the bottom of the window while the page is scrolled, like "start" on the intro; the
+   page runs under it, so nothing is covered for good */
+.bar {
+  position: sticky;
+  bottom: 0;
+  margin-top: 32px;
+  padding: 14px 0;
+  text-align: right;
+  background: #fff;
+  border-top: 1px solid #000;
+}
+
 /* The only large text on the page: place and country */
 .place {
   margin: 32px 0 24px;
@@ -416,10 +570,15 @@ footer a {
   }
 }
 
-/* Narrower screens: the four columns wrap into two rows of two */
+/* Narrower screens: the four columns wrap into two rows of two (the four outputs of the try me page stay in a row) */
 @media (max-width: 720px) {
-  .columns {
+  .columns,
+  .columns.data {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .columns.strips {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -430,6 +589,29 @@ footer a {
   }
 
   .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .columns.data {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .columns.strips {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .strip,
+  .datum {
+    padding: 8px;
+  }
+
+  .datum input[type="number"] {
+    font-size: 18px;
+  }
+}
+
+@media (max-width: 340px) {
+  .columns.data {
     grid-template-columns: minmax(0, 1fr);
   }
 }

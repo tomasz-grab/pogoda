@@ -219,6 +219,12 @@ function aqiLevel(aqi) {
   return "Extremely poor";
 }
 
+// The same bands as the five steps the sound is given: 1 good (0 to 20), 2 fair (20 to 40), 3 moderate (40 to 60), 4 poor
+// (60 to 80) and 5 very poor (80 to 100, and what is beyond)
+function airQualityStep(aqi) {
+  return Math.min(5, Math.max(1, Math.ceil(aqi / 20)));
+}
+
 function renderAirQuality(air) {
   const current = air?.current;
   const aqi = current?.european_aqi;
@@ -239,13 +245,13 @@ function renderCity(city, weather, air) {
   renderAirQuality(air);
 
   // The weather and the air of the place go into the synths (see "Sound"). Where there is no air quality, the air counts
-  // as clean, not as the one of the last place.
+  // as good, not as the one of the last place.
+  const aqi = air?.current?.european_aqi;
   setSoundData({
     windspeed: current.wind_speed_10m,
     temperature: current.temperature_2m,
     humidity: current.relative_humidity_2m,
-    pm25: air?.current?.pm2_5 ?? 0,
-    pm10: air?.current?.pm10 ?? 0,
+    airquality: aqi == null ? 1 : airQualityStep(aqi),
   });
 
   clockTimeZone = city.timezone ?? weather.timezone;
@@ -464,10 +470,33 @@ backButton.addEventListener("click", () => {
 
 // ── Planes ────────────────────────────────────────────────────────────────────
 
+// A blink: the element goes out for a moment and comes back, like the sound hint of the intro. It is how a change of the
+// planes shows. The first moments are still visible, so a number that keeps changing (a slider being dragged) stays
+// readable and blinks once it settles. People who ask their system for less motion get no blink.
+const blinks = new WeakMap();
+function blink(element) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  blinks.get(element)?.cancel();
+  blinks.set(
+    element,
+    element.animate(
+      [
+        { opacity: 1, offset: 0, easing: "step-end" },
+        { opacity: 0, offset: 0.4, easing: "step-end" },
+        { opacity: 1, offset: 0.7 },
+      ],
+      { duration: 500 },
+    ),
+  );
+}
+
 function setPlanes(count, updated = "–", note = "") {
+  const before = planesCountEl.textContent;
   planesCountEl.textContent = count;
   planesUpdatedEl.textContent = updated;
   planesNoteEl.textContent = note;
+  // A new count of the same place blinks (not the first one of a place, nor a failed update)
+  if (/^\d+$/.test(before) && /^\d+$/.test(String(count)) && String(count) !== before) blink(planesCountEl);
 }
 
 function watchPlanes(city) {
@@ -606,13 +635,13 @@ startButton.addEventListener("click", openTry); // the notes of the title end he
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
-// Three RNBO patches exported from Max (the folder 261102_3) make the sound. The page feeds them with the data of the
+// Three RNBO patches exported from Max (the folder 261104) make the sound. The page feeds them with the data of the
 // place on the screen, in the units the page shows it in (the numbers are the inlets of the patches):
 //
 //   MIDIControl   in1 planes          in2 wind speed                        in3 air temperature     out1 ──▶ MIDI bytes ┐
 //   AirSynth      in1 humidity        in2 air temperature deviation         MIDI inlet (the third) ◀─────────────────────┘
-//   various       in1 air temperature deviation   in2 PM2.5   in3 PM10   in4 wind speed   in5 planes
-//                 in6 sea temperature deviation   in7 distance from the sea
+//   various       in1 air temperature deviation   in2 air quality   in3 wind speed   in4 planes
+//                 in5 sea temperature deviation   in6 distance from the sea
 //
 // MIDIControl turns the plane count (and the weather) into a sequence of MIDI notes. It sends them out of "out1" as a
 // stream of single bytes (144 47 50 means: note on, note 47, velocity 50; 144 47 0 switches note 47 off), so the page
@@ -624,30 +653,40 @@ startButton.addEventListener("click", openTry); // the notes of the title end he
 // sound ends when "start" is clicked. The "try me" page that follows has the data in the user's hands.
 // Opening the page with ?debug shows what goes in and out of the patches.
 const PATCH_URLS = {
-  control: "261102_3/MIDIControl_261102_3.export.json",
-  synth: "261102_3/AirSynth261102_3.export.json",
-  various: "261102_3/various_3.export.json",
+  control: "261104/MIDIControl261104.export.json",
+  synth: "261104/AirSynth261104.export.json",
+  various: "261104/various.export.json",
 };
 
+// The air quality goes into the sound as one of five steps, named as the European index names them (0 to 20 is good, 20 to
+// 40 fair, 40 to 60 moderate, 60 to 80 poor, 80 to 100 very poor). "various" reads the index itself, from 0 to 100 (the
+// steps 1 to 5 as numbers would all be "good" to it: measured), so each step is sent as the middle of its band.
+const AIR_QUALITY_STEPS = [
+  { name: "Good", send: 10 },
+  { name: "Fair", send: 30 },
+  { name: "Moderate", send: 50 },
+  { name: "Poor", send: 70 },
+  { name: "Very poor", send: 90 },
+];
+
 // Which data goes into which inlet of which patch (named as in PATCH_URLS). The range after the name is the one the
-// patch is built for: a value outside it is held at the nearest end (a name with no range takes any number). The inlets
-// are sent from the rightmost to the leftmost, as Max handles them, so for MIDIControl the plane count, without which it
-// stays silent, comes last.
-// Wind: MIDIControl's notes come faster the stronger the wind, their periods shrink in a straight line (the fastest note
-// from 889 ms at 0 km/h to 110 ms at 24) and reach zero at about 27 km/h, from where it sends thousands of MIDI messages
-// a second and the page cannot keep up. So for it the wind is held at 24. Planes: from 1000 on MIDIControl has no third
-// digit left and plays only its low note.
+// patch is built for: a value outside it is held at the nearest end (a name with no range takes any number); a function
+// after the range turns the value into what the inlet reads. The inlets are sent from the rightmost to the leftmost, as
+// Max handles them, so for MIDIControl the plane count, without which it stays silent, comes last.
+// Wind: MIDIControl's notes come faster the stronger the wind, their periods shrink faster and faster (the fastest note
+// from 860 ms at 0 km/h to 93 ms at 40) and reach zero between 42 and 44 km/h, from where it sends thousands of MIDI
+// messages a second and the page cannot keep up. So the wind is held at 40. Planes: from 1000 on MIDIControl has no
+// third digit left and plays only its low note.
 const INLETS = {
-  control: { in1: ["planes", 0, 999], in2: ["windspeed", 0, 24], in3: ["temperature"] },
+  control: { in1: ["planes", 0, 999], in2: ["windspeed", 0, 40], in3: ["temperature"] },
   synth: { in1: ["humidity", 0, 100], in2: ["tempdeviation", 0, 4] },
   various: {
     in1: ["tempdeviation", 0, 4], // °C outside the usual range for the hour (0 = normal)
-    in2: ["pm25", 0, 100], // µg/m³
-    in3: ["pm10", 0, 150], // µg/m³
-    in4: ["windspeed", 0, 100], // km/h
-    in5: ["planes", 0, 700],
-    in6: ["seatempdeviation", 0, 2], // °C outside the usual range for the date
-    in7: ["seadistance"], // km, any number: the patch takes 100 and more (and less than 0) alike, and nothing blows up
+    in2: ["airquality", 1, 5, (step) => AIR_QUALITY_STEPS[Math.round(step) - 1].send], // the index, 0 to 100
+    in3: ["windspeed", 0, 40], // km/h
+    in4: ["planes", 0, 700],
+    in5: ["seatempdeviation", 0, 2], // °C outside the usual range for the date
+    in6: ["seadistance"], // km, any number: the sea fades out by 200 km, and nothing blows up beyond or below
   },
 };
 
@@ -671,18 +710,32 @@ const CEILING = 0.7;
 // needs no leveling, only to be brought up to about the level of the compressed AirSynth. Its three pairs of outputs add
 // up to what its one stereo output was, so each pair is brought up by the same amount.
 const VARIOUS_VOLUME = 3;
+// inLand plays when the sea is far, more than `km` away. On the "try me" page it is a switch of the distance from the sea:
+// off puts the sea `near` km away, on `far` km.
+const INLAND = { km: 200, near: 50, far: 300 };
+
 // The four instruments, in the order they stand on the "try me" page (and the strips of the mixer are numbered): the
-// audio each one is, the colour of its column and the data it takes (named as in INLETS). "various" has six outputs,
-// that is three stereo pairs, and with the pair of AirSynth that makes four pairs. Air is AirSynth, which plays what
-// MIDIControl makes of the planes, the wind and the air temperature, so it takes those too. The others are the pairs of
-// "various", in the order of its outputs; SeaBass is the one that follows the distance from the sea. The data of the
-// others is a guess from the names and from what each pair reacts to: the wind and the planes are the rhythm, the air
-// temperature and the dust are the land.
+// audio each one is, the colour of its column and what stands under its name, row by row: the data it takes (named as in
+// INLETS), a note, or the switch of inLand. The same data is in the same row under every instrument that takes it, so
+// that they sit side by side. "various" has six outputs, that is three stereo pairs, and with the pair of AirSynth that
+// makes four. Air is AirSynth, which plays what MIDIControl makes of the planes, the wind and the air temperature, so it
+// takes those too; the air of "various" (the air temperature deviation and the air quality) stands with it. The others
+// are the pairs of "various", in the order of its outputs: SeaBass, the second, follows the distance from the sea (that
+// is measured); Rythm takes the planes and the wind; inLand takes only the distance from the sea. Which pair is Rythm and
+// which is inLand is a guess from the names.
 const INSTRUMENTS = [
-  { name: "Air", audio: "synth", color: "#cfcfcf", data: ["planes", "windspeed", "temperature", "humidity", "tempdeviation"] },
-  { name: "Rythm", audio: 0, color: "#ffffff", data: ["windspeed", "planes"] },
+  { name: "Air", audio: "synth", color: "#cfcfcf", data: ["planes", "windspeed", "temperature", "humidity", "tempdeviation", "airquality"] },
+  { name: "Rythm", audio: 0, color: "#ffffff", data: ["planes", "windspeed"] },
   { name: "SeaBass", audio: 1, color: "#78a9e6", data: ["seatempdeviation", "seadistance"] },
-  { name: "inLand", audio: 2, color: "#b99a2e", data: ["tempdeviation", "pm25", "pm10"] },
+  {
+    name: "inLand",
+    audio: 2,
+    color: "#b99a2e",
+    data: [
+      { note: `inLand takes one thing only: the distance from the sea. It switches on when you are far from it, more than ${INLAND.km} km.` },
+      { switch: "seadistance" },
+    ],
+  },
 ];
 // The mixer: each instrument is a strip with a volume and an on/off switch (the controls are on the "try me" page). A
 // volume of DEFAULT_VOLUME gives the level the sound was set at; the volume works on a curve (its square), which is
@@ -831,9 +884,9 @@ function sendSoundData() {
     const device = devices[patch];
     if (!device) continue;
     for (const tag of Object.keys(inlets).reverse()) {
-      const [name, low = -Infinity, high = Infinity] = inlets[tag];
+      const [name, low = -Infinity, high = Infinity, convert = (number) => number] = inlets[tag];
       if (soundData[name] === undefined) continue;
-      const value = Math.min(Math.max(soundData[name], low), high);
+      const value = convert(Math.min(Math.max(soundData[name], low), high));
       if (value === sentSoundData[patch]?.[tag]) continue;
       device.scheduleEvent(new RNBO.MessageEvent(RNBO.TimeNow, tag, [value]));
       (sentSoundData[patch] ??= {})[tag] = value;
@@ -953,29 +1006,32 @@ function startDebugPanel() {
 
 // The data the sound is made of (the names are the ones INLETS and INSTRUMENTS use): the range of each, which is the
 // range the patches are built for, the range of its slider and the number it starts at. A field takes only numbers in
-// its range, and a range with no end takes any number: the distance from the sea does, and its slider goes from 0 to 100.
+// its range, and a range with no end takes any number: the distance from the sea does, and its slider goes from 0 to 400,
+// past the 200 km where the sea is gone and inLand comes in. The air quality is a step slider: its steps have names.
 const TRY_DATA = {
   planes: { label: "Planes in the air", unit: "", min: 0, max: 700, step: 1, start: 120 },
-  windspeed: { label: "Wind speed", unit: "km/h", min: 0, max: 100, step: 1, start: 10 },
+  windspeed: { label: "Wind speed", unit: "km/h", min: 0, max: 40, step: 1, start: 10 },
   temperature: { label: "Air temperature", unit: "°C", min: -30, max: 45, step: 0.1, start: 15 },
   humidity: { label: "Humidity", unit: "%", min: 0, max: 100, step: 1, start: 60 },
   tempdeviation: { label: "Air temperature off normal", unit: "°C", min: 0, max: 4, step: 0.1, start: 1 },
-  pm25: { label: "PM2.5", unit: "µg/m³", min: 0, max: 100, step: 0.1, start: 10 },
-  pm10: { label: "PM10", unit: "µg/m³", min: 0, max: 150, step: 0.1, start: 20 },
+  airquality: { label: "Air quality (EAQI)", unit: "", min: 1, max: 5, step: 1, start: 2, steps: AIR_QUALITY_STEPS.map((step) => step.name) },
   seatempdeviation: { label: "Sea temperature off normal", unit: "°C", min: 0, max: 2, step: 0.1, start: 0.5 },
-  seadistance: { label: "Distance from the sea", unit: "km", min: -Infinity, max: Infinity, slider: [0, 100], step: 1, start: 50 },
+  seadistance: { label: "Distance from the sea", unit: "km", min: -Infinity, max: Infinity, slider: [0, 400], step: 1, start: INLAND.near },
 };
 
 const tryColumnsEl = document.getElementById("try-columns");
 const tryNextButton = document.getElementById("try-next");
 const stripControls = []; // the switch and the slider of each strip of the mixer
-const dataControls = new Map(); // piece of data → its fields and sliders (the same piece can stand under more than one instrument)
+// Piece of data → what shows it: every field, slider or switch has a `show(value)` that puts a number into it (the same
+// piece can stand under more than one instrument)
+const dataControls = new Map();
 let datumCount = 0; // gives every field its own id
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-// "0 to 700 km/h", or "km, any number" for a field with no range
-const rangeText = ({ min, max, unit }) => {
+// "0 to 700 km/h", "1 good to 5 very poor" for steps, or "km, any number" for a field with no range
+const rangeText = ({ min, max, unit, steps }) => {
+  if (steps) return `${min} ${steps[0].toLowerCase()} to ${max} ${steps[steps.length - 1].toLowerCase()}`;
   if (Number.isFinite(min) || Number.isFinite(max)) return `${min} to ${max}${unit ? ` ${unit}` : ""}`;
   return unit ? `${unit}, any number` : "any number";
 };
@@ -988,18 +1044,17 @@ function showStrip(index) {
   slider.value = strips[index].volume;
 }
 
-// Sets a piece of data: every field and slider that shows it shows the new number (but the one it came from, which the
-// user is using), and the sound gets it
+// Sets a piece of data: every field, slider and switch that shows it shows the new number (but the one it came from,
+// which the user is using), and the sound gets it. A change of the planes blinks in every field that shows them.
 function setDatum(name, value, source) {
-  for (const control of dataControls.get(name)) {
-    if (control === source) continue;
-    control.field.value = value;
-    control.slider.value = value;
-  }
+  const controls = dataControls.get(name);
+  for (const control of controls) if (control !== source) control.show(value);
   setSoundData({ [name]: value });
+  if (name === "planes") for (const { field } of controls) blink(field);
 }
 
-// A piece of data under an instrument: its name, its range, a field to type in and a slider to drag
+// A piece of data under an instrument: its name, its range, a field to type in and a slider to drag. A step slider also
+// shows the name of the step it is on, and has a mark for each step.
 function buildDatum(name) {
   const item = TRY_DATA[name];
   const id = `try-datum-${datumCount++}`;
@@ -1020,7 +1075,7 @@ function buildDatum(name) {
   if (Number.isFinite(item.min)) field.min = item.min;
   if (Number.isFinite(item.max)) field.max = item.max;
   field.step = item.step;
-  field.inputMode = "decimal";
+  field.inputMode = item.steps ? "numeric" : "decimal";
 
   const slider = document.createElement("input");
   slider.type = "range";
@@ -1028,34 +1083,120 @@ function buildDatum(name) {
   slider.step = item.step;
   slider.setAttribute("aria-label", `${item.label}, slider`);
 
-  const control = { field, slider };
+  const value = document.createElement("div");
+  value.className = "datum-value";
+  value.append(field);
+  let lane = slider;
+  let stepName = null;
+  if (item.steps) {
+    stepName = document.createElement("span");
+    stepName.className = "datum-step";
+    value.append(stepName);
+    const marks = document.createElement("span");
+    marks.className = "steps-marks";
+    marks.setAttribute("aria-hidden", "true");
+    marks.append(...item.steps.map(() => document.createElement("span")));
+    lane = document.createElement("div");
+    lane.className = "steps";
+    lane.append(slider, marks);
+  }
+
+  // Everything but the field, which the user may be typing in, follows the number
+  const follow = (number) => {
+    slider.value = number;
+    if (stepName) stepName.textContent = item.steps[Math.round(number) - 1] ?? "";
+  };
+  const control = {
+    field,
+    show(number) {
+      field.value = number;
+      follow(number);
+    },
+  };
   if (!dataControls.has(name)) dataControls.set(name, []);
   dataControls.get(name).push(control);
+
+  // A step slider takes whole steps only
+  const held = (number) => clamp(item.steps ? Math.round(number) : number, item.min, item.max);
 
   // Every number that makes sense is sent as it is typed (held to the range); the field is only tidied up when the
   // typing is over
   field.addEventListener("input", () => {
-    const value = Number(field.value);
-    if (field.value.trim() === "" || Number.isNaN(value)) return;
-    const held = clamp(value, item.min, item.max);
-    slider.value = held;
-    setDatum(name, held, control);
+    const number = Number(field.value);
+    if (field.value.trim() === "" || Number.isNaN(number)) return;
+    follow(held(number));
+    setDatum(name, held(number), control);
   });
   field.addEventListener("change", () => {
-    const value = Number(field.value);
-    field.value = field.value.trim() === "" || Number.isNaN(value) ? soundData[name] : clamp(value, item.min, item.max);
+    const number = Number(field.value);
+    field.value = field.value.trim() === "" || Number.isNaN(number) ? soundData[name] : held(number);
   });
   slider.addEventListener("input", () => {
-    field.value = slider.value;
+    control.show(Number(slider.value));
     setDatum(name, Number(slider.value), control);
   });
 
-  cell.append(label, range, field, slider);
+  cell.append(label, range, value, lane);
   return cell;
 }
 
-// One column for each instrument: its number and name, its switch and volume, and the data it takes
+// What an instrument says about itself, in the row of a piece of data
+function buildNote(text) {
+  const cell = document.createElement("div");
+  cell.className = "datum datum-note";
+  const paragraph = document.createElement("p");
+  paragraph.textContent = text;
+  cell.append(paragraph);
+  return cell;
+}
+
+// The switch of inLand: the distance from the sea, in two positions. On is far (more than INLAND.km), off is near. It
+// shows the same distance as the field and the slider under SeaBass, and moves them.
+function buildSwitch(name) {
+  const id = `try-datum-${datumCount++}`;
+  const cell = document.createElement("div");
+  cell.className = "datum";
+
+  const label = document.createElement("label");
+  label.htmlFor = id;
+  label.textContent = "Far from the sea";
+
+  const range = document.createElement("span");
+  range.className = "datum-range";
+  range.textContent = `0 or 1: 1 is more than ${INLAND.km} km`;
+
+  const toggle = document.createElement("button");
+  toggle.id = id;
+  toggle.type = "button";
+  toggle.className = "strip-toggle";
+
+  let far = false;
+  const control = {
+    show(distance) {
+      far = distance > INLAND.km;
+      toggle.textContent = far ? `1 · more than ${INLAND.km} km` : `0 · up to ${INLAND.km} km`;
+      toggle.setAttribute("aria-pressed", String(far));
+    },
+  };
+  toggle.addEventListener("click", () => {
+    const distance = far ? INLAND.near : INLAND.far;
+    control.show(distance);
+    setDatum(name, distance, control);
+  });
+  if (!dataControls.has(name)) dataControls.set(name, []);
+  dataControls.get(name).push(control);
+
+  cell.append(label, range, toggle);
+  return cell;
+}
+
+// A row under an instrument: a piece of data (its name), a note ({ note }) or a switch ({ switch })
+const buildRow = (entry) => (typeof entry === "string" ? buildDatum(entry) : entry.note ? buildNote(entry.note) : buildSwitch(entry.switch));
+
+// One column for each instrument: its number and name, its switch and volume, and its rows. The columns share their rows
+// (see the stylesheet), so the first two rows are the heading and the mixer and the rest are the ones of INSTRUMENTS.
 function buildTry() {
+  tryColumnsEl.style.setProperty("--rows", 2 + Math.max(...INSTRUMENTS.map((instrument) => instrument.data.length)));
   INSTRUMENTS.forEach((instrument, index) => {
     const strip = strips[index];
     const column = document.createElement("section");
@@ -1095,7 +1236,12 @@ function buildTry() {
     mix.className = "instrument-mix";
     mix.append(toggle, slider);
 
-    column.append(head, mix, ...instrument.data.map(buildDatum));
+    column.append(head, mix);
+    instrument.data.forEach((entry, row) => {
+      const cell = buildRow(entry);
+      cell.style.gridRow = row + 3;
+      column.append(cell);
+    });
     tryColumnsEl.append(column);
     stripControls.push({ toggle, slider });
     showStrip(index);
@@ -1105,7 +1251,7 @@ function buildTry() {
 // The page opens with every piece of data at its starting number, and the sound comes in with them
 function openTry() {
   for (const [name, item] of Object.entries(TRY_DATA)) {
-    for (const { field, slider } of dataControls.get(name) ?? []) field.value = slider.value = item.start;
+    for (const control of dataControls.get(name) ?? []) control.show(item.start);
   }
   showView("try");
   setSoundData(Object.fromEntries(Object.entries(TRY_DATA).map(([name, item]) => [name, item.start])));

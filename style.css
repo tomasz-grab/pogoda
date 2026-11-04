@@ -365,9 +365,34 @@ input[type="range"]:focus-visible {
   outline-offset: 4px;
 }
 
-/* An instrument: its colour (--tint, set in app.js), its number and name, its switch and volume, then the data it takes */
+/* An instrument: its colour (--tint, set in app.js), its number and name, its switch and volume, then its rows. The columns
+   share their rows (--rows, set in app.js), so the same data is in the same row under every instrument that takes it and
+   sits side by side; where an instrument has nothing in a row, its colour shows. A line is the top of a row. */
+.columns.instruments {
+  gap: 0 1px;
+}
+
 .column.instrument {
+  display: flex;
+  flex-direction: column;
   background: var(--tint, #fff);
+}
+
+@supports (grid-template-rows: subgrid) {
+  .column.instrument {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr); /* without it a field with no limits (its width is a given) widens the column */
+    grid-template-rows: subgrid;
+    grid-row: span var(--rows, 8);
+  }
+
+  .instrument-head {
+    grid-row: 1;
+  }
+
+  .instrument-mix {
+    grid-row: 2;
+  }
 }
 
 .instrument-head {
@@ -438,8 +463,51 @@ input[type="range"]:focus-visible {
   color: rgba(0, 0, 0, 0.65);
 }
 
+/* The number, and beside it the name of the step it is on (a step slider) */
+.datum-value {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.datum-step {
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* What an instrument says about itself, in the row of a piece of data */
+.datum-note p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+/* A step slider: a mark for each step, where the handle stops (the handle is 12px wide, so its centre runs 6px in) */
+.steps {
+  position: relative;
+}
+
+.steps-marks {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  right: 6px;
+  display: flex;
+  justify-content: space-between;
+  height: 9px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.steps-marks span {
+  width: 1px;
+  background: #000;
+}
+
 .datum input[type="number"] {
-  width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   padding: 2px 0;
   font: inherit;
   font-size: 22px;
@@ -579,10 +647,14 @@ footer a {
   }
 }
 
-/* Narrower screens: the four columns wrap into two rows of two */
+/* Narrower screens: the four columns wrap into two rows of two (the instruments of the second row have a line above them) */
 @media (max-width: 720px) {
   .columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .columns.instruments .column:nth-child(n + 3) {
+    border-top: 1px solid #000;
   }
 }
 
@@ -620,5 +692,9 @@ footer a {
 @media (max-width: 340px) {
   .columns.instruments {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .columns.instruments .column:nth-child(n + 2) {
+    border-top: 1px solid #000;
   }
 }

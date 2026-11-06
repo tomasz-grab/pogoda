@@ -27,7 +27,7 @@
       <h1>Try me</h1>
 
       <p class="lead">The sound is made of the data of a place. Here you set the data yourself and hear what each number does.</p>
-      <p class="section-hint">Four instruments, all off to begin with. Switch on the ones you want to hear, set how loud each is, and change the numbers under them: type one or drag the line, and it is heard at once.</p>
+      <p class="section-hint">Four instruments, all off to begin with. Switch on the ones you want to hear, set how loud each is, and change the numbers under them: drag a line and it is heard at once; type a number and press Enter, or wait three seconds, and it is heard then.</p>
 
       <div id="try-columns" class="columns instruments"></div>
 
@@ -90,15 +90,15 @@
           </dl>
         </section>
 
-        <section class="column" aria-label="Air quality">
+        <!-- The box is coloured for the level of the air (see tones in style.css) -->
+        <section class="column" id="air-column" aria-label="Air quality">
           <dl>
             <div><dt>Air quality (EAQI)</dt><dd id="air-quality">–</dd></div>
-            <div><dt>PM2.5</dt><dd id="pm25">–</dd></div>
-            <div><dt>PM10</dt><dd id="pm10">–</dd></div>
           </dl>
         </section>
 
-        <section class="column" aria-label="Nearest sea">
+        <!-- The box is amber or dark red when the sea is warmer than normal -->
+        <section class="column" id="sea-column" aria-label="Nearest sea">
           <dl>
             <div><dt>Nearest sea</dt><dd id="sea-distance">–</dd></div>
             <div><dt>Sea temperature</dt><dd id="sea-temp">–</dd></div>

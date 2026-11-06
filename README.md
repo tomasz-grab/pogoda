@@ -1,6 +1,6 @@
 # Weather
 
-A simple page: type a city (or click anywhere on a black-and-white map) and get a table with the local time, temperature, humidity, wind, air quality (European AQI, PM2.5, PM10) and the number of planes in the air around that place.
+A simple page: type a city (or click anywhere on a black-and-white map) and get a table with the local time, temperature, humidity, wind, air quality (European AQI) and the number of planes in the air around that place.
 
 - Weather, air quality and city search: free [Open-Meteo](https://open-meteo.com/) APIs, no key needed.
 - Normal temperature: computed by the server from the Open-Meteo historical archive: the average daily low and high around today's date (±7 days) over 1991–2020, cached per place (~1 km) and day. The first lookup for a new place makes about 30 small requests; repeats are instant.

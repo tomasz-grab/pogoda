@@ -3,6 +3,9 @@ const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality";
 const REVERSE_GEOCODING_URL ="https://nominatim.openstreetmap.org/reverse";
 const PLANES_REFRESH_MS = 3000;
+// On the "try me" page a number that is typed is sent when the user presses Enter, or has left it alone for this long
+// (the planes of a place come every 3 seconds, too)
+const TYPED_SEND_MS = 3000;
 const SUGGEST_DELAY_MS = 250;
 const SUGGEST_MIN_LENGTH = 2;
 const SUGGEST_COUNT = 5;
@@ -28,6 +31,8 @@ const localTimeEl = document.getElementById("local-time");
 const planesCountEl = document.getElementById("planes-count");
 const planesUpdatedEl = document.getElementById("planes-updated");
 const planesNoteEl = document.getElementById("planes-note");
+const airColumnEl = document.getElementById("air-column");
+const seaColumnEl = document.getElementById("sea-column");
 
 let planesCity = null;
 let planesTimer = null;
@@ -204,7 +209,7 @@ function fetchAirQuality(city) {
   return fetchJson(AIR_QUALITY_URL, {
     latitude: city.latitude,
     longitude: city.longitude,
-    current: "european_aqi,pm2_5,pm10",
+    current: "european_aqi",
     timezone: "auto",
   }).catch(() => null);
 }
@@ -225,14 +230,35 @@ function airQualityStep(aqi) {
   return Math.min(5, Math.max(1, Math.ceil(aqi / 20)));
 }
 
-function renderAirQuality(air) {
-  const current = air?.current;
-  const aqi = current?.european_aqi;
-  const micrograms = (value) => (value == null ? "–" : `${value.toFixed(1)} µg/m³`);
+// A box that shows something is coloured for it: green, yellow, amber or red (the colours are in the stylesheet, with the
+// tone as the name). No tone leaves the box white.
+function setTone(column, tone) {
+  if (tone) column.dataset.tone = tone;
+  else delete column.dataset.tone;
+}
 
+// A value and, after it, a remark in grey ("18°C" and "(usually 17°C to 18°C)"), so that the number is what stands out
+function setWithRemark(element, value, remark = "") {
+  element.textContent = value;
+  if (!remark) return;
+  const grey = document.createElement("span");
+  grey.className = "remark";
+  grey.textContent = remark;
+  element.append(" ", grey);
+}
+
+// The air quality box: good is green, fair yellow, moderate amber, and poor, very poor and extremely poor are red
+function airQualityTone(aqi) {
+  if (aqi <= 20) return "green";
+  if (aqi <= 40) return "yellow";
+  if (aqi <= 60) return "amber";
+  return "red";
+}
+
+function renderAirQuality(air) {
+  const aqi = air?.current?.european_aqi;
   document.getElementById("air-quality").textContent = aqi == null ? "–" : `${Math.round(aqi)} · ${aqiLevel(aqi)}`;
-  document.getElementById("pm25").textContent = micrograms(current?.pm2_5);
-  document.getElementById("pm10").textContent = micrograms(current?.pm10);
+  setTone(airColumnEl, aqi == null ? null : airQualityTone(aqi));
 }
 
 function renderCity(city, weather, air) {
@@ -265,8 +291,8 @@ const normalCompareEl = document.getElementById("normal-compare");
 const normalNoteEl = document.getElementById("normal-note");
 let normalCity = null;
 
-function setNormal(range, compare = "–", note = "") {
-  normalRangeEl.textContent = range;
+function setNormal(range, compare = "–", note = "", remark = "") {
+  setWithRemark(normalRangeEl, range, remark);
   normalCompareEl.textContent = compare;
   normalNoteEl.textContent = note;
 }
@@ -302,9 +328,10 @@ async function loadNormal(city, weather) {
     else if (temp < low) compare = `${low - temp}°C colder than normal`;
 
     setNormal(
-      `${Math.round(normal.mean)}°C (usually ${low}°C to ${high}°C)`,
+      `${Math.round(normal.mean)}°C`,
       compare,
       `Normal: the average temperature at this hour of the day around this date (±7 days), ${normal.firstYear}–${normal.lastYear}. “Usually” is the range most years fall in; “Compared to normal” counts from the nearest edge of that range.`,
+      `(usually ${low}°C to ${high}°C)`,
     );
   } catch {
     if (city === normalCity) setNormal("unavailable");
@@ -329,6 +356,11 @@ function setSeaTemperature(temperature = "–", normal = "–", compare = "–",
 }
 
 const tenth = (value) => Math.round(value * 10) / 10;
+
+// The sea box: amber while the water is warmer than the usual range, as the page counts it ("Compared to normal"), by up to
+// SEA_WARM_LIMIT degrees, red when it is warmer by more. Not warmer, no colour.
+const SEA_WARM_LIMIT = 3;
+const seaTone = (warmer) => (warmer > SEA_WARM_LIMIT ? "red" : warmer > 0 ? "amber" : null);
 
 // The distance shown, and the one the synths get. Tenths of a kilometre while it is short.
 function showSeaDistance(km) {
@@ -360,6 +392,7 @@ async function loadSea(city) {
   seaCity = city;
   seaDistanceEl.textContent = "looking for the sea…";
   setSeaTemperature();
+  setTone(seaColumnEl, null);
   setSoundData({ seadistance: 100, seatempdeviation: 0 }); // until the coast is found the place counts as far from it
   const coast = loadCoastDistance(city);
   let haveTemperature = false;
@@ -399,8 +432,9 @@ async function loadSea(city) {
     if (temperature > high) compare = `${tenth(temperature - high).toFixed(1)}°C warmer than normal`;
     else if (temperature < low) compare = `${tenth(low - temperature).toFixed(1)}°C colder than normal`;
 
-    seaNormalEl.textContent = `${tenth(normal.mean).toFixed(1)}°C (usually ${low.toFixed(1)}°C to ${high.toFixed(1)}°C)`;
+    setWithRemark(seaNormalEl, `${tenth(normal.mean).toFixed(1)}°C`, `(usually ${low.toFixed(1)}°C to ${high.toFixed(1)}°C)`);
     seaCompareEl.textContent = compare;
+    setTone(seaColumnEl, seaTone(tenth(temperature - high)));
   } catch {
     const haveCoast = (await coast) !== null;
     if (city !== seaCity) return;
@@ -1048,9 +1082,10 @@ function showStrip(index) {
 // which the user is using), and the sound gets it. A change of the planes blinks in every field that shows them.
 function setDatum(name, value, source) {
   const controls = dataControls.get(name);
+  const changed = soundData[name] !== value;
   for (const control of controls) if (control !== source) control.show(value);
   setSoundData({ [name]: value });
-  if (name === "planes") for (const { field } of controls) blink(field);
+  if (changed && name === "planes") for (const { field } of controls) blink(field);
 }
 
 // A piece of data under an instrument: its name, its range, a field to type in and a slider to drag. A step slider also
@@ -1106,30 +1141,62 @@ function buildDatum(name) {
     slider.value = number;
     if (stepName) stepName.textContent = item.steps[Math.round(number) - 1] ?? "";
   };
+
+  // A number that is typed is not sent digit by digit (the sound would follow every one): it is sent when the user
+  // presses Enter, or when TYPED_SEND_MS have passed since the last key. Until then the line under the field is dashed.
+  // A number that is dragged on the slider is sent at once.
+  let typedTimer = null;
+  const cancelTyped = () => {
+    clearTimeout(typedTimer);
+    typedTimer = null;
+    field.classList.remove("pending");
+  };
   const control = {
     field,
     show(number) {
+      cancelTyped(); // another control has set the number, the one that was typed here is not the one that counts
       field.value = number;
       follow(number);
     },
+    cancelTyped,
   };
   if (!dataControls.has(name)) dataControls.set(name, []);
   dataControls.get(name).push(control);
 
   // A step slider takes whole steps only
   const held = (number) => clamp(item.steps ? Math.round(number) : number, item.min, item.max);
+  const readable = (text) => text.trim() !== "" && !Number.isNaN(Number(text));
 
-  // Every number that makes sense is sent as it is typed (held to the range); the field is only tidied up when the
-  // typing is over
+  // Sends the typed number, held to the range. The field is tidied when it was held, or when the user is done (Enter);
+  // a blank one is left alone while the user may still be typing, and goes back to the number that counts on Enter.
+  const sendTyped = (done) => {
+    cancelTyped();
+    if (!readable(field.value)) {
+      if (done) field.value = soundData[name];
+      return;
+    }
+    const number = Number(field.value);
+    const value = held(number);
+    if (done || value !== number) field.value = value;
+    follow(value);
+    setDatum(name, value, control);
+  };
   field.addEventListener("input", () => {
-    const number = Number(field.value);
-    if (field.value.trim() === "" || Number.isNaN(number)) return;
-    follow(held(number));
-    setDatum(name, held(number), control);
+    clearTimeout(typedTimer);
+    typedTimer = setTimeout(() => sendTyped(false), TYPED_SEND_MS);
+    field.classList.add("pending");
   });
+  field.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && typedTimer !== null) sendTyped(true);
+  });
+  // Leaving the field: a blank or unreadable one goes back to the number that counts, a readable one shows how it is held
   field.addEventListener("change", () => {
-    const number = Number(field.value);
-    field.value = field.value.trim() === "" || Number.isNaN(number) ? soundData[name] : held(number);
+    if (!readable(field.value)) {
+      cancelTyped();
+      field.value = soundData[name];
+    } else if (typedTimer !== null) {
+      field.value = held(Number(field.value));
+    }
   });
   slider.addEventListener("input", () => {
     control.show(Number(slider.value));
@@ -1273,6 +1340,8 @@ function resetStrips(on = true) {
 
 // On to the world: the sound of the numbers that were played fades out, and the places have their own
 tryNextButton.addEventListener("click", () => {
+  // A number that was typed and is still waiting is dropped: it must not go into the sound of a place
+  for (const controls of dataControls.values()) for (const control of controls) control.cancelTyped?.();
   fadeSound(0, 0.2);
   setTimeout(() => resetStrips(true), 300); // once nothing can be heard, so that an output that was switched off does not blip back
   showView("pick");

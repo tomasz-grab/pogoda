@@ -505,6 +505,11 @@ input[type="range"]:focus-visible {
   background: #000;
 }
 
+/* A number that is typed and not sent yet: it goes on Enter, or a few seconds after the last key */
+.datum input[type="number"].pending {
+  border-bottom-style: dashed;
+}
+
 .datum input[type="number"] {
   flex: 1 1 0;
   min-width: 0;
@@ -570,7 +575,37 @@ input[type="range"]:focus-visible {
 }
 
 .column {
+  --remark: #6e6e6e; /* the grey of a remark or a note in the box */
   background: #fff;
+}
+
+/* A box coloured for what it shows (the air quality; a sea warmer than normal): green, yellow, amber or red. The red is
+   dark and has white writing. The tone is set in app.js. */
+.column[data-tone] {
+  --remark: rgba(0, 0, 0, 0.62);
+}
+
+.column[data-tone="green"] {
+  background: #86c78a;
+}
+
+.column[data-tone="yellow"] {
+  background: #e8df72;
+}
+
+.column[data-tone="amber"] {
+  background: #f0a52d;
+}
+
+.column[data-tone="red"] {
+  --remark: rgba(255, 255, 255, 0.72);
+  color: #fff;
+  background: #8b1a1a;
+}
+
+/* The less important part of a value: the "(usually 17°C to 18°C)" after the normal temperature */
+.remark {
+  color: var(--remark);
 }
 
 .column dl {
@@ -599,7 +634,7 @@ input[type="range"]:focus-visible {
   margin: -4px 0 0;
   padding: 0 12px 10px;
   font-size: 12px;
-  color: #6e6e6e;
+  color: var(--remark);
 }
 
 .updated {

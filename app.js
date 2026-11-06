@@ -703,6 +703,11 @@ const AIR_QUALITY_STEPS = [
   { name: "Very poor", send: 90 },
 ];
 
+// The lowest humidity that can be sent to AirSynth is 12 (the user's rule). The page still shows and asks for the real
+// humidity, 0 to 100 %, and sends it scaled from the floor up: 0 % goes in as 12, 100 % as 100, the rest in a straight line.
+const HUMIDITY_FLOOR = 12;
+const humidityForSynth = (humidity) => HUMIDITY_FLOOR + (humidity * (100 - HUMIDITY_FLOOR)) / 100;
+
 // Which data goes into which inlet of which patch (named as in PATCH_URLS). The range after the name is the one the
 // patch is built for: a value outside it is held at the nearest end (a name with no range takes any number); a function
 // after the range turns the value into what the inlet reads. The inlets are sent from the rightmost to the leftmost, as
@@ -713,7 +718,7 @@ const AIR_QUALITY_STEPS = [
 // third digit left and plays only its low note.
 const INLETS = {
   control: { in1: ["planes", 0, 999], in2: ["windspeed", 0, 40], in3: ["temperature"] },
-  synth: { in1: ["humidity", 0, 100], in2: ["tempdeviation", 0, 4] },
+  synth: { in1: ["humidity", 0, 100, humidityForSynth], in2: ["tempdeviation", 0, 4] },
   various: {
     in1: ["tempdeviation", 0, 4], // °C outside the usual range for the hour (0 = normal)
     in2: ["airquality", 1, 5, (step) => AIR_QUALITY_STEPS[Math.round(step) - 1].send], // the index, 0 to 100
@@ -750,16 +755,17 @@ const INLAND = { km: 200, near: 50, far: 300 };
 
 // The four instruments, in the order they stand on the "try me" page (and the strips of the mixer are numbered): the
 // audio each one is, the colour of its column and what stands under its name, row by row: the data it takes (named as in
-// INLETS), a note, or the switch of inLand. The same data is in the same row under every instrument that takes it, so
-// that they sit side by side. "various" has six outputs, that is three stereo pairs, and with the pair of AirSynth that
-// makes four. Air is AirSynth, which plays what MIDIControl makes of the planes, the wind and the air temperature, so it
-// takes those too; the air of "various" (the air temperature deviation and the air quality) stands with it. The others
+// INLETS), a note, the switch of inLand, or nothing (null). A piece of data that the two instruments of a pair (Air and
+// Rythm, SeaBass and inLand) both take, in the same row, is one cell across the two of them: it is responsible for both.
+// "various" has six outputs, that is three stereo pairs, and with the pair of AirSynth that makes four. Air is AirSynth,
+// which plays what MIDIControl makes of the planes, the wind and the air temperature, so it takes those too. The others
 // are the pairs of "various", in the order of its outputs: SeaBass, the second, follows the distance from the sea (that
-// is measured); Rythm takes the planes and the wind; inLand takes only the distance from the sea. Which pair is Rythm and
-// which is inLand is a guess from the names.
+// is measured); Rythm takes the wind, the air temperature deviation and the air quality (the planes go into "various"
+// all the same, from the cell of Air); inLand takes only the distance from the sea. Which pair is Rythm and which is
+// inLand is a guess from the names.
 const INSTRUMENTS = [
-  { name: "Air", audio: "synth", color: "#cfcfcf", data: ["planes", "windspeed", "temperature", "humidity", "tempdeviation", "airquality"] },
-  { name: "Rythm", audio: 0, color: "#ffffff", data: ["planes", "windspeed"] },
+  { name: "Air", audio: "synth", color: "#cfcfcf", data: ["planes", "windspeed", "tempdeviation", "temperature", "humidity"] },
+  { name: "Rythm", audio: 0, color: "#ffffff", data: ["airquality", "windspeed", "tempdeviation"] },
   { name: "SeaBass", audio: 1, color: "#78a9e6", data: ["seatempdeviation", "seadistance"] },
   {
     name: "inLand",
@@ -767,6 +773,7 @@ const INSTRUMENTS = [
     color: "#b99a2e",
     data: [
       { note: `inLand takes one thing only: the distance from the sea. It switches on when you are far from it, more than ${INLAND.km} km.` },
+      "seadistance",
       { switch: "seadistance" },
     ],
   },
@@ -1260,16 +1267,36 @@ function buildSwitch(name) {
 // A row under an instrument: a piece of data (its name), a note ({ note }) or a switch ({ switch })
 const buildRow = (entry) => (typeof entry === "string" ? buildDatum(entry) : entry.note ? buildNote(entry.note) : buildSwitch(entry.switch));
 
-// One column for each instrument: its number and name, its switch and volume, and its rows. The columns share their rows
-// (see the stylesheet), so the first two rows are the heading and the mixer and the rest are the ones of INSTRUMENTS.
+// Puts a cell in the table of the "try me" page, for the stylesheet: --col and --span are its columns (from the first
+// instrument to the last) and --row its row (1 is the heading, 2 the mixer, the data from 3 on); --col2 and --row2 are the
+// same where the columns wrap into two bands of two instruments, one under the other
+function placeCell(element, first, last, row, rows) {
+  element.style.setProperty("--col", first + 1);
+  element.style.setProperty("--span", last - first + 1);
+  element.style.setProperty("--row", row);
+  element.style.setProperty("--col2", (first % 2) + 1);
+  element.style.setProperty("--row2", Math.floor(first / 2) * rows + row);
+}
+
+// The table: the instruments are its columns (the colour of each is a layer behind it), each with its number and name and
+// its switch and volume, and below them the rows of INSTRUMENTS. A piece of data that both instruments of a pair take, in
+// the same row, is one cell across the two, with the colours of both behind it.
 function buildTry() {
-  tryColumnsEl.style.setProperty("--rows", 2 + Math.max(...INSTRUMENTS.map((instrument) => instrument.data.length)));
+  const rows = 2 + Math.max(...INSTRUMENTS.map((instrument) => instrument.data.length));
+  tryColumnsEl.style.setProperty("--rows", rows);
+  const place = (element, first, last, row) => placeCell(element, first, last, row, rows);
+
+  INSTRUMENTS.forEach((instrument, index) => {
+    const layer = document.createElement("div");
+    layer.className = "tint";
+    layer.style.setProperty("--tint", instrument.color);
+    layer.dataset.band = Math.floor(index / 2);
+    place(layer, index, index, 1);
+    tryColumnsEl.append(layer);
+  });
+
   INSTRUMENTS.forEach((instrument, index) => {
     const strip = strips[index];
-    const column = document.createElement("section");
-    column.className = "column instrument";
-    column.style.setProperty("--tint", instrument.color);
-    column.setAttribute("aria-label", instrument.name);
 
     const head = document.createElement("div");
     head.className = "instrument-head";
@@ -1303,16 +1330,32 @@ function buildTry() {
     mix.className = "instrument-mix";
     mix.append(toggle, slider);
 
-    column.append(head, mix);
-    instrument.data.forEach((entry, row) => {
-      const cell = buildRow(entry);
-      cell.style.gridRow = row + 3;
-      column.append(cell);
-    });
-    tryColumnsEl.append(column);
+    head.classList.add("try-cell");
+    mix.classList.add("try-cell");
+    place(head, index, index, 1);
+    place(mix, index, index, 2);
+    tryColumnsEl.append(head, mix);
     stripControls.push({ toggle, slider });
     showStrip(index);
   });
+
+  for (let row = 0; row < rows - 2; row++) {
+    INSTRUMENTS.forEach((instrument, index) => {
+      const entry = instrument.data[row];
+      if (entry == null) return;
+      const named = typeof entry === "string";
+      if (named && index % 2 === 1 && INSTRUMENTS[index - 1].data[row] === entry) return; // it is in the cell before it
+      const merged = named && index % 2 === 0 && INSTRUMENTS[index + 1]?.data[row] === entry;
+      const cell = buildRow(entry);
+      cell.classList.add("try-cell");
+      if (merged) {
+        cell.classList.add("datum-wide");
+        cell.style.background = `linear-gradient(to right, ${instrument.color} 50%, ${INSTRUMENTS[index + 1].color} 50%)`;
+      }
+      place(cell, index, merged ? index + 1 : index, row + 3);
+      tryColumnsEl.append(cell);
+    });
+  }
 }
 
 // The page opens with every piece of data at its starting number, and the sound ready for them. Every instrument starts

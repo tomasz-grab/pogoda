@@ -365,34 +365,24 @@ input[type="range"]:focus-visible {
   outline-offset: 4px;
 }
 
-/* An instrument: its colour (--tint, set in app.js), its number and name, its switch and volume, then its rows. The columns
-   share their rows (--rows, set in app.js), so the same data is in the same row under every instrument that takes it and
-   sits side by side; where an instrument has nothing in a row, its colour shows. A line is the top of a row. */
+/* The try me table: the four instruments are its columns and their data its rows. The colour of an instrument is a layer
+   behind its column (.tint, with --tint); every cell is placed by app.js with --col and --span (its columns) and --row,
+   and --col2 and --row2 where the columns wrap into two bands of two. A piece of data that both instruments of a pair take
+   is one cell across the two, with both colours behind it. A line is the top of a row. */
 .columns.instruments {
   gap: 0 1px;
 }
 
-.column.instrument {
-  display: flex;
-  flex-direction: column;
-  background: var(--tint, #fff);
+.tint {
+  grid-column: var(--col);
+  grid-row: var(--row) / span var(--rows);
+  background: var(--tint);
 }
 
-@supports (grid-template-rows: subgrid) {
-  .column.instrument {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr); /* without it a field with no limits (its width is a given) widens the column */
-    grid-template-rows: subgrid;
-    grid-row: span var(--rows, 8);
-  }
-
-  .instrument-head {
-    grid-row: 1;
-  }
-
-  .instrument-mix {
-    grid-row: 2;
-  }
+.try-cell {
+  grid-column: var(--col) / span var(--span, 1);
+  grid-row: var(--row);
+  min-width: 0;
 }
 
 .instrument-head {
@@ -443,7 +433,12 @@ input[type="range"]:focus-visible {
   outline-offset: 3px;
 }
 
-/* A piece of data under an instrument: a line above it, from edge to edge of the column */
+/* A piece of data: a line above it, from edge to edge of its cell. Across two instruments the number keeps to the left half
+   and the slider goes the whole way. */
+.datum-wide .datum-value {
+  max-width: 45%;
+}
+
 .datum {
   display: flex;
   flex-direction: column;
@@ -688,8 +683,18 @@ footer a {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .columns.instruments .column:nth-child(n + 3) {
+  .tint {
+    grid-column: var(--col2);
+    grid-row: var(--row2) / span var(--rows);
+  }
+
+  .tint[data-band="1"] {
     border-top: 1px solid #000;
+  }
+
+  .try-cell {
+    grid-column: var(--col2) / span var(--span, 1);
+    grid-row: var(--row2);
   }
 }
 
@@ -721,15 +726,5 @@ footer a {
 
   .datum input[type="number"] {
     font-size: 18px;
-  }
-}
-
-@media (max-width: 340px) {
-  .columns.instruments {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .columns.instruments .column:nth-child(n + 2) {
-    border-top: 1px solid #000;
   }
 }

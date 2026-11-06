@@ -1248,20 +1248,23 @@ function buildTry() {
   });
 }
 
-// The page opens with every piece of data at its starting number, and the sound comes in with them
+// The page opens with every piece of data at its starting number, and the sound ready for them. Every instrument starts
+// off: the user switches on the ones to hear.
 function openTry() {
   for (const [name, item] of Object.entries(TRY_DATA)) {
     for (const control of dataControls.get(name) ?? []) control.show(item.start);
   }
+  resetStrips(false);
   showView("try");
   setSoundData(Object.fromEntries(Object.entries(TRY_DATA).map(([name, item]) => [name, item.start])));
   fadeSound(1, 0.3);
 }
 
-// The mixer goes back to everything on, at the volume the sound was set at
-function resetStrips() {
+// The mixer goes back to the volume the sound was set at, with every instrument on (the places play the full mix) or off
+// (the try me page starts silent)
+function resetStrips(on = true) {
   strips.forEach((strip, index) => {
-    strip.on = true;
+    strip.on = on;
     strip.volume = DEFAULT_VOLUME;
     showStrip(index);
     updateStrip(strip);
@@ -1271,7 +1274,7 @@ function resetStrips() {
 // On to the world: the sound of the numbers that were played fades out, and the places have their own
 tryNextButton.addEventListener("click", () => {
   fadeSound(0, 0.2);
-  setTimeout(resetStrips, 300); // once nothing can be heard, so that an output that was switched off does not blip back
+  setTimeout(() => resetStrips(true), 300); // once nothing can be heard, so that an output that was switched off does not blip back
   showView("pick");
 });
 

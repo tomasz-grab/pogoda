@@ -691,4 +691,7 @@ server.listen(PORT, () => {
   } catch (error) {
     console.error(`Could not load the coastline: ${error.message}`);
   }
+  // The list of places with unusual weather is worked out now, in the background (the first time of a day it takes a few
+  // minutes), not when the first visitor asks for it: the study sends its listeners to that list after three minutes
+  getAnomalies().catch((error) => console.error(`Could not start the unusual weather list: ${error.message}`));
 });

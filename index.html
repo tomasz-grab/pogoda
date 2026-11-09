@@ -7,78 +7,58 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;700&display=swap">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- Intro page: giant title (letters are built in app.js) and a small "start" -->
+  <!-- Intro page: giant title (its two words are built in app.js and blink) and a small "start" -->
   <section id="intro-view" class="intro">
     <h1 id="intro-title" class="intro-title" aria-label="Now, warming"></h1>
     <button type="button" id="start-button" class="link start">start <span aria-hidden="true">→</span></button>
-    <!-- Browsers only allow sound after a click; app.js hides this once the sound is on -->
-    <p id="sound-hint" class="sound-hint" hidden>click once to turn the sound on</p>
   </section>
 
   <main id="app" class="app" hidden>
-    <!-- Page 2: try me. The user plays the data and hears what each number does. One column for each of the four
-         instruments, in its own colour: its switch and volume, and the data it takes, each with a field and a slider; a
-         piece of data that two instruments take is one cell across both. "next" goes on to the world. The table is made
-         in app.js. -->
+    <!-- Page 2: try me. The listener learns how it works: plays the data and hears what each number does. One column for
+         each of the four instruments, in its own colour: its switch and volume, and the data it takes, each with a field
+         and a slider; a piece of data that two instruments take is one cell across both. The table is made in app.js.
+         The bar at the bottom counts the learning time down, then says that the listener can go on. -->
     <section id="try-view" hidden>
-      <h1>Try me</h1>
-
-      <p class="lead">The sound is made of the data of a place. Here you set the data yourself and hear what each number does.</p>
-      <p class="section-hint">Four instruments, all off to begin with. Switch on the ones you want to hear, set how loud each is, and change the numbers under them: drag a line and it is heard at once; type a number and press Enter, or wait three seconds, and it is heard then.</p>
+      <h1>Try me to learn how it works</h1>
 
       <div id="try-columns" class="columns instruments"></div>
-
-      <!-- A bar that stays at the bottom of the window, so that "next" is always in reach -->
-      <div class="bar">
-        <button type="button" id="try-next" class="link next">next <span aria-hidden="true">→</span></button>
-      </div>
     </section>
 
-    <!-- Page 3: choose a place: type your city, click the map or pick one of the places with unusual weather.
-         Its data is shown on the result page below. -->
-    <section id="pick-view">
+    <!-- Page 3: the places with unusual weather right now; the listener chooses one of them and hears it for a minute.
+         Three more follow (each is offered in the bar), a minute each. The list is filled in by app.js. -->
+    <section id="pick-view" hidden>
       <h1>Weather</h1>
 
+      <p class="hint">Pick a place with unusual weather right now</p>
+      <p id="extremes-status" class="extremes-status" role="status"></p>
+      <ul id="extremes-list" class="extremes-list" hidden></ul>
+      <p id="status" class="status" role="status"></p>
+    </section>
+
+    <!-- Page 4: the listener's own city: only a line to type it in. It is heard for six minutes. -->
+    <section id="own-view" hidden>
       <!-- The suggestions float over what is below, so the page does not jump while typing -->
       <div class="search-box">
         <form id="search-form" class="search" autocomplete="off">
-          <input id="city-input" type="text" placeholder="Type your city" autocomplete="off" spellcheck="false" lang="en" required>
+          <input id="city-input" type="text" placeholder="Type your city" aria-label="Type your city" autocomplete="off" spellcheck="false" lang="en" required>
           <button type="submit">Search</button>
         </form>
         <ul id="suggestions" class="suggestions" hidden></ul>
       </div>
 
-      <p id="status" class="status" role="status"></p>
-
-      <!-- The map and, beside it, a short list of places with unusual weather right now -->
-      <div class="pick">
-        <div>
-          <p class="hint">Or click anywhere on the map</p>
-          <div id="map" class="map"></div>
-        </div>
-
-        <!-- Filled in by app.js -->
-        <section id="extremes" class="extremes">
-          <p class="hint">Or pick a place with unusual weather right now</p>
-          <p id="extremes-status" class="extremes-status" role="status"></p>
-          <ul id="extremes-list" class="extremes-list" hidden></ul>
-          <p class="note">How far the temperature right now is outside the usual 1991–2020 range for that city's local time of day, out of about 85 big cities.</p>
-        </section>
-      </div>
+      <p id="own-status" class="status" role="status"></p>
     </section>
 
-    <!-- Page 4: the data of the place that was chosen -->
+    <!-- The data of a place (one of the list, then the listener's own). The bar at the bottom counts the time of the place
+         down; when it is up the sound fades out and the bar offers the next place. -->
     <section id="result-view" hidden>
-      <button type="button" id="back" class="link">← Choose another place</button>
+      <!-- It comes and goes slowly, and cannot be clicked -->
+      <p class="mark" aria-hidden="true">NOW, WARMING</p>
 
       <h2 id="place" class="place"></h2>
-
-      <p class="local-time-label">Local time</p>
-      <p id="local-time" class="local-time"></p>
 
       <div class="columns">
         <section class="column" aria-label="Weather">
@@ -118,14 +98,38 @@
       </div>
 
       <p class="updated">Last updated <span id="planes-updated">–</span></p>
-
-      <p id="normal-note" class="footnote"></p>
     </section>
 
-    <footer>Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, <a href="https://www.ncei.noaa.gov/products/optimum-interpolation-sst" target="_blank" rel="noopener">NOAA OISST</a> (sea temperature)</footer>
+    <!-- The last page, when the listening is over -->
+    <section id="thanks-view" hidden>
+      <p class="thanks">Thanks a lot for listening! Now please fill out the part 2 of the forms.</p>
+    </section>
+
+    <!-- A bar that stays at the bottom of the window (on the pages of try me and of a place): the time that is left, and
+         the arrow to go on. Both are set in app.js. -->
+    <div id="bar" class="bar" hidden>
+      <p id="bar-text" class="bar-text"></p>
+      <button type="button" id="bar-next" class="link next" hidden></button>
+    </div>
+
+    <!-- The roll-out at the bottom of the pages: where the data comes from and how it is counted -->
+    <details id="rollout" class="rollout">
+      <summary>Data: Open-Meteo, NOAA OISST (sea temperature)</summary>
+
+      <div class="rollout-body">
+        <p>Weather and air quality come from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, the temperature of the sea from <a href="https://www.ncei.noaa.gov/products/optimum-interpolation-sst" target="_blank" rel="noopener">NOAA OISST</a>.</p>
+
+        <p><strong>The list of places.</strong> How far the temperature right now is outside the usual 1991–2020 range for that city's local time of day, out of about 85 big cities.</p>
+
+        <p><strong>Air.</strong> Normal: the average temperature at this hour of the day around this date (±7 days), 1991–2020. “Usually” is the range most years fall in; “Compared to normal” counts from the nearest edge of that range.</p>
+
+        <p><strong>Sea.</strong> The same for the sea: the daily temperature at the nearest sea cell of the NOAA grid (0.25°, about a day behind), compared with the usual range for the same date over 1991–2020. “Compared to normal” counts from the nearest edge of that range too.</p>
+
+        <p><strong>What an anomaly is.</strong> A temperature anomaly is only how far a value is from the usual range, in degrees: inside the range it is normal, outside it is counted from the nearest edge. It does not have to exist because of the Anthropocene alone. Weather and the sea vary from day to day and from year to year without it, and this page does not say what caused an anomaly.</p>
+      </div>
+    </details>
   </main>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

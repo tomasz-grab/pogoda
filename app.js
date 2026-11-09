@@ -1,7 +1,6 @@
 const GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality";
-const REVERSE_GEOCODING_URL ="https://nominatim.openstreetmap.org/reverse";
 const PLANES_REFRESH_MS = 3000;
 // On the "try me" page a number that is typed is sent when the user presses Enter, or has left it alone for this long
 // (the planes of a place come every 3 seconds, too)
@@ -12,22 +11,39 @@ const SUGGEST_COUNT = 5;
 
 const TITLE_WORDS = ["NOW,", "WARMING"];
 
-// The pages: 1 intro, 2 try me (play with the data), 3 pick (type a city, click the map or choose from the list) and
-// 4 result (the data of that place)
+// The study, page by page: 1 intro (the title blinks), 2 try me (the listener learns how it works: 3 minutes), 3 pick
+// (the places with unusual weather: the listener chooses one), 4 result (the data of a place, and its sound: a minute for
+// each of four places of the list, the three after the first offered one by one), 5 own (the listener types the city where
+// they are), 4 result again (six minutes) and 6 thanks. The pages of try me and of a place have a bar with the time
+// that is left. ?speed=30 makes the study 30 times faster, to try it out.
+const STUDY = {
+  learnSeconds: 3 * 60,
+  placeSeconds: 60,
+  places: 4,
+  ownSeconds: 6 * 60,
+  fadeSeconds: 3, // how long the sound takes to fade out when the time of a place is up
+};
+const SPEED = Math.max(1, Number(new URLSearchParams(location.search).get("speed")) || 1);
+
 const introView = document.getElementById("intro-view");
 const introTitleEl = document.getElementById("intro-title");
 const startButton = document.getElementById("start-button");
 const appEl = document.getElementById("app");
 const tryView = document.getElementById("try-view");
 const pickView = document.getElementById("pick-view");
+const ownView = document.getElementById("own-view");
 const resultView = document.getElementById("result-view");
+const thanksView = document.getElementById("thanks-view");
 const form = document.getElementById("search-form");
 const input = document.getElementById("city-input");
 const suggestionsEl = document.getElementById("suggestions");
 const statusEl = document.getElementById("status");
-const backButton = document.getElementById("back");
+const ownStatusEl = document.getElementById("own-status");
+const barEl = document.getElementById("bar");
+const barTextEl = document.getElementById("bar-text");
+const barNextEl = document.getElementById("bar-next");
+const rolloutEl = document.getElementById("rollout");
 
-const localTimeEl = document.getElementById("local-time");
 const planesCountEl = document.getElementById("planes-count");
 const planesUpdatedEl = document.getElementById("planes-updated");
 const planesNoteEl = document.getElementById("planes-note");
@@ -36,18 +52,17 @@ const seaColumnEl = document.getElementById("sea-column");
 
 let planesCity = null;
 let planesTimer = null;
-let clockTimeZone = null;
 let suggestTimer = null;
 let suggestToken = 0;
-let map = null;
-let marker = null;
 
 let currentView = "intro";
 
-// Messages about the place being looked up go under the search line
+// Messages about the place being looked up: under the list of places or the line of the city, and in the bar when a place
+// is on the screen
 function setStatus(message, isError = false) {
-  statusEl.textContent = message;
-  statusEl.classList.toggle("error", isError);
+  const element = currentView === "result" ? barTextEl : currentView === "own" ? ownStatusEl : statusEl;
+  element.textContent = message;
+  element.classList.toggle("error", isError);
 }
 
 async function fetchJson(url, params) {
@@ -57,24 +72,6 @@ async function fetchJson(url, params) {
   }
   return response.json();
 }
-
-// ── Clock ─────────────────────────────────────────────────────────────────────
-
-function updateClock() {
-  if (!clockTimeZone) return;
-  localTimeEl.textContent = new Date().toLocaleString("en-GB", {
-    timeZone: clockTimeZone,
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
-}
-
-setInterval(updateClock, 1000);
 
 // ── Search by name (results always in English) ────────────────────────────────
 
@@ -106,7 +103,7 @@ function renderSuggestions(cities) {
       button.addEventListener("click", () => {
         hideSuggestions();
         input.value = city.name;
-        openCity(city);
+        listenToOwn(city);
       });
       const item = document.createElement("li");
       item.append(button);
@@ -142,56 +139,8 @@ form.addEventListener("submit", (event) => {
   clearTimeout(suggestTimer);
   hideSuggestions();
   const name = input.value.trim();
-  if (name) openCity(findCity(name));
+  if (name) listenToOwn(findCity(name));
 });
-
-// ── Map ───────────────────────────────────────────────────────────────────────
-
-function coordinatesLabel(lat, lon) {
-  return `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? "E" : "W"}`;
-}
-
-// Turns a clicked point into a place name; falls back to coordinates (e.g. in the middle of the ocean)
-async function reverseGeocode(latitude, longitude) {
-  const fallback = { name: coordinatesLabel(latitude, longitude), latitude, longitude };
-  try {
-    const data = await fetchJson(REVERSE_GEOCODING_URL, {
-      format: "jsonv2",
-      lat: latitude,
-      lon: longitude,
-      zoom: 10,
-      "accept-language": "en",
-    });
-    const address = data.address;
-    if (!address) return fallback;
-    const name = address.city || address.town || address.village || address.municipality
-      || address.county || address.state || address.region;
-    return name ? { name, country: address.country, latitude, longitude } : { ...fallback, country: address.country };
-  } catch {
-    return fallback;
-  }
-}
-
-function initMap() {
-  if (!window.L) {
-    document.getElementById("map").hidden = true;
-    return;
-  }
-
-  map = L.map("map", { center: [30, 10], zoom: 2, minZoom: 2, worldCopyJump: true });
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: "&copy; OpenStreetMap contributors",
-    maxZoom: 19,
-  }).addTo(map);
-
-  map.on("click", (event) => {
-    const { lat, lng } = event.latlng.wrap();
-    marker?.remove();
-    marker = L.circleMarker([lat, lng], { radius: 6, color: "#000", weight: 2, fillColor: "#000", fillOpacity: 1 }).addTo(map);
-    setStatus("Looking up the place…");
-    openCity(reverseGeocode(lat, lng));
-  });
-}
 
 // ── Weather ───────────────────────────────────────────────────────────────────
 
@@ -279,22 +228,17 @@ function renderCity(city, weather, air) {
     humidity: current.relative_humidity_2m,
     airquality: aqi == null ? 1 : airQualityStep(aqi),
   });
-
-  clockTimeZone = city.timezone ?? weather.timezone;
-  updateClock();
 }
 
 // ── Normal temperature ────────────────────────────────────────────────────────
 
 const normalRangeEl = document.getElementById("normal-range");
 const normalCompareEl = document.getElementById("normal-compare");
-const normalNoteEl = document.getElementById("normal-note");
 let normalCity = null;
 
-function setNormal(range, compare = "–", note = "", remark = "") {
+function setNormal(range, compare = "–", remark = "") {
   setWithRemark(normalRangeEl, range, remark);
   normalCompareEl.textContent = compare;
-  normalNoteEl.textContent = note;
 }
 
 // The server works out the normal temperature for this date and this hour of the day over 1991–2020
@@ -327,12 +271,7 @@ async function loadNormal(city, weather) {
     if (temp > high) compare = `${temp - high}°C warmer than normal`;
     else if (temp < low) compare = `${low - temp}°C colder than normal`;
 
-    setNormal(
-      `${Math.round(normal.mean)}°C`,
-      compare,
-      `Normal: the average temperature at this hour of the day around this date (±7 days), ${normal.firstYear}–${normal.lastYear}. “Usually” is the range most years fall in; “Compared to normal” counts from the nearest edge of that range.`,
-      `(usually ${low}°C to ${high}°C)`,
-    );
+    setNormal(`${Math.round(normal.mean)}°C`, compare, `(usually ${low}°C to ${high}°C)`);
   } catch {
     if (city === normalCity) setNormal("unavailable");
   }
@@ -448,59 +387,46 @@ async function loadSea(city) {
   }
 }
 
-const VIEWS = { intro: introView, try: tryView, pick: pickView, result: resultView };
+const VIEWS = { intro: introView, try: tryView, pick: pickView, own: ownView, result: resultView, thanks: thanksView };
 
 function showView(name) {
   currentView = name;
   for (const [key, element] of Object.entries(VIEWS)) element.hidden = key !== name;
   appEl.hidden = name === "intro";
+  barEl.hidden = name !== "try" && name !== "result"; // the time that is left is shown on these two
+  rolloutEl.open = false;
   window.scrollTo(0, 0);
-  if (name === "pick") {
-    map?.invalidateSize();
-    // The search line is ready to type in, as long as a keyboard is the way in (on a phone it would cover the map)
-    if (matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
-  }
+  // The line of the city is ready to type in, as long as a keyboard is the way in (on a phone it would cover the page)
+  if (name === "own" && matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
 }
 
 // ── Result page ───────────────────────────────────────────────────────────────
 
 let openToken = 0; // the place opened last wins: a slower earlier one is dropped when it arrives
 
-// Accepts a city or a promise of one
+// Accepts a city or a promise of one. Resolves to true when the page of the place is on the screen.
 async function openCity(cityOrPromise) {
   const token = ++openToken;
   setStatus("Loading…");
   try {
     const city = await cityOrPromise;
-    if (token !== openToken) return;
+    if (token !== openToken) return false;
     const [weather, air] = await Promise.all([fetchWeather(city), fetchAirQuality(city)]);
-    if (token !== openToken) return;
+    if (token !== openToken) return false;
     renderCity(city, weather, air);
     loadNormal(city, weather);
     loadSea(city);
     watchPlanes(city);
     setStatus("");
     showView("result");
+    return true;
   } catch (error) {
-    if (token !== openToken) return;
-    marker?.remove();
+    if (token !== openToken) return false;
     const message = error instanceof TypeError ? "Can't reach the weather service." : error.message;
     setStatus(message, true);
+    return false;
   }
 }
-
-backButton.addEventListener("click", () => {
-  hideDataSound(0.2);
-  clearTimeout(planesTimer);
-  planesCity = null;
-  normalCity = null;
-  seaCity = null;
-  clockTimeZone = null;
-  marker?.remove();
-  input.value = "";
-  statusEl.textContent = "";
-  showView("pick");
-});
 
 // ── Planes ────────────────────────────────────────────────────────────────────
 
@@ -589,10 +515,7 @@ function renderExtremes(cities) {
       button.append(name, value);
       button.title = `Right now ${city.now}°C, usually ${city.low}°C to ${city.high}°C at this hour`;
 
-      button.addEventListener("click", () => {
-        const { name: cityName, country, latitude, longitude } = city;
-        openCity({ name: cityName, country, latitude, longitude });
-      });
+      button.addEventListener("click", () => chooseFromList(city));
 
       const item = document.createElement("li");
       item.append(button);
@@ -601,7 +524,10 @@ function renderExtremes(cities) {
   );
 }
 
-// The server computes the lists in the background the first time (a few minutes), so we poll until they are ready
+// The list is asked for as soon as the page opens, on the intro, so that it is ready when the listener comes to it. The
+// server computes it in the background the first time (a few minutes), so we poll until it is ready, and try again if
+// it fails: the study cannot go on without it.
+let unusualCities = []; // the places of the list, the most unusual first
 async function loadExtremes() {
   try {
     const response = await fetch("api/anomalies");
@@ -610,6 +536,7 @@ async function loadExtremes() {
 
     if (data.status === "ready") {
       extremesStatusEl.textContent = "";
+      unusualCities = data.unusual;
       renderExtremes(data.unusual);
       extremesListEl.hidden = false;
     } else if (data.status === "computing") {
@@ -619,53 +546,32 @@ async function loadExtremes() {
       throw new Error();
     }
   } catch {
-    extremesStatusEl.textContent = location.protocol === "file:"
-      ? "This list needs the server: run “node server.js” and open http://localhost:3000"
-      : "The hot and cold list is unavailable right now.";
+    if (location.protocol === "file:") {
+      extremesStatusEl.textContent = "This list needs the server: run “node server.js” and open http://localhost:3000";
+      return;
+    }
+    extremesStatusEl.textContent = "The hot and cold list is unavailable right now, trying again…";
+    setTimeout(loadExtremes, EXTREMES_POLL_MS);
   }
 }
 
 // ── Intro ─────────────────────────────────────────────────────────────────────
 
-// Every letter and the comma of the title fire a "letter-hover" event on the document when the pointer enters them.
-// The synth plays a note for each one (see "Letters → notes" in the sound section); anything else can listen to it too:
-// document.addEventListener("letter-hover", (e) => { ... })
-//   e.detail = { char: "W", index: 2, element }   (index: N0 O1 W2 ,3 W4 A5 R6 M7 I8 N9 G10; the space is skipped)
+// The title is two words and each of them blinks: NOW, goes out for a moment once every 1.5 seconds, WARMING once every
+// 3 (the blinks are in the stylesheet, `data-blink` tells which). The title makes no sound.
 function buildTitle() {
-  let letterIndex = 0;
-
-  TITLE_WORDS.forEach((line, wordIndex) => {
-    if (wordIndex > 0) {
-      const gap = document.createElement("span");
-      gap.className = "letter";
-      gap.setAttribute("aria-hidden", "true");
-      gap.textContent = " ";
-      introTitleEl.append(gap);
-    }
-
+  TITLE_WORDS.forEach((text, index) => {
+    if (index > 0) introTitleEl.append(" ");
     const word = document.createElement("span");
     word.className = "word";
+    word.dataset.blink = index === 0 ? "1.5s" : "3s";
     word.setAttribute("aria-hidden", "true");
-
-    for (const char of line) {
-      const letter = document.createElement("span");
-      letter.className = "letter";
-      letter.textContent = char;
-
-      if (/[\p{L},]/u.test(char)) {
-        const index = letterIndex++;
-        letter.classList.add("letter-live");
-        letter.addEventListener("pointerenter", () => {
-          document.dispatchEvent(new CustomEvent("letter-hover", { detail: { char, index, element: letter } }));
-        });
-      }
-      word.append(letter);
-    }
+    word.textContent = text;
     introTitleEl.append(word);
   });
 }
 
-startButton.addEventListener("click", openTry); // the notes of the title end here; the next sound is the one of the data
+startButton.addEventListener("click", openTry); // the first sound is the one of try me, with the data in the listener's hands
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
@@ -682,9 +588,9 @@ startButton.addEventListener("click", openTry); // the notes of the title end he
 // puts the bytes back together into MIDI messages and plays them on AirSynth. "various" is a synth of its own: it plays
 // two recordings (a forest and the sea, from the media folder) and the data decide how it sounds. It has six outputs,
 // three stereo pairs; with the pair of AirSynth that makes four, and each is a strip of a little mixer (see strips).
-// The sound is heard on the pages of data and fades away with them.
-// The intro page has its own sound: the letters of the title play notes on AirSynth when they are hovered, and the
-// sound ends when "start" is clicked. The "try me" page that follows has the data in the user's hands.
+// The sound is heard on the pages of data and fades away with them: the "try me" page has the data in the listener's
+// hands (all four instruments start off), and the page of a place plays the data of that place for the minutes it is
+// listened to (see "The study"). The intro is silent.
 // Opening the page with ?debug shows what goes in and out of the patches.
 const PATCH_URLS = {
   control: "261104/MIDIControl261104.export.json",
@@ -728,13 +634,6 @@ const INLETS = {
     in6: ["seadistance"], // km, any number: the sea fades out by 200 km, and nothing blows up beyond or below
   },
 };
-
-// Letters → notes: the 11 letters (and the comma) of the title climb a minor scale from C3, so NOW, WARMING rises as it
-// is read. A note is a MIDI message played on AirSynth, the same kind that MIDIControl sends it.
-const NOTE_ROOT = 48;
-const NOTE_SCALE = [0, 2, 3, 5, 7, 8, 10];
-const NOTE_VELOCITY = 100;
-const NOTE_LENGTH_MS = 700;
 
 // The loudness of AirSynth is not under control. It starts at a peak of about 0.007 and, while notes sound, its level
 // grows by itself (by tens of decibels in a few seconds). So the output goes through a heavy compressor (everything
@@ -784,9 +683,9 @@ const INSTRUMENTS = [
 const VARIOUS_PAIRS = 3;
 const DEFAULT_VOLUME = 0.7;
 // AirSynth is very quiet while it plays single notes (a note alone peaks at 0.0005; it takes seconds of playing for it to
-// grow to 0.01 and more). Single notes are what the title, and a place with few planes, give it. So it goes into the
-// compressor 26 dB louder: that brings the single notes up and still keeps the loud playing, where it has grown by
-// itself, at the same level.
+// grow to 0.01 and more). Single notes are what a place with few planes gives it. So it goes into the compressor 26 dB
+// louder: that brings the single notes up and still keeps the loud playing, where it has grown by itself, at the same
+// level.
 const SYNTH_VOLUME = 20;
 
 // Created at once but suspended: browsers only let it start after a click (the one on "start" is the first)
@@ -799,11 +698,11 @@ masterGain.gain.value = MASTER_VOLUME;
 const ceiling = audioContext.createWaveShaper();
 ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => CEILING * Math.tanh((-1 + (2 * i) / 2048) / CEILING));
 ceiling.oversample = "2x";
-// Two gates fade the sound in and out between pages, one for AirSynth and one for "various". AirSynth's is open on the
-// intro (the title plays) and both close at "start"; both open when the first plane count of a page of data has
-// arrived. "various" is only heard on pages of data.
+// Two gates fade the sound in and out between pages, one for AirSynth and one for "various". Both are closed on the
+// intro, open with the "try me" page, and on the page of a place open when the first plane count of that place has
+// arrived and fade out when its time is up.
 const fadeGain = audioContext.createGain();
-fadeGain.gain.value = 1;
+fadeGain.gain.value = 0;
 const synthBoost = audioContext.createGain(); // AirSynth's level into the compressor (SYNTH_VOLUME)
 synthBoost.gain.value = SYNTH_VOLUME;
 const variousGain = audioContext.createGain();
@@ -898,21 +797,12 @@ async function setupSound() {
   }
 }
 
-// Hovering is not a click, so the sound can only start after the first click or key press anywhere on the page. Until
-// then the intro shows a blinking hint (it sits in the intro page, so it goes away with it).
-const soundHintEl = document.getElementById("sound-hint");
-
-function updateSoundHint() {
-  soundHintEl.hidden = audioContext.state === "running";
-}
-
+// Browsers only let the sound start after a click or a key press: the click on "start" is the first
 function unlockSound() {
   audioContext.resume();
 }
 document.addEventListener("pointerdown", unlockSound, { once: true, capture: true });
 document.addEventListener("keydown", unlockSound, { once: true, capture: true });
-audioContext.addEventListener("statechange", updateSoundHint);
-updateSoundHint();
 
 // The data of the place on the screen goes into the inlets (see INLETS), each one only when it changes
 function setSoundData(values) {
@@ -958,19 +848,6 @@ function receiveMidiByte(byte) {
   midiBytes = [status];
 }
 
-function noteForLetter(index) {
-  return NOTE_ROOT + 12 * Math.floor(index / NOTE_SCALE.length) + NOTE_SCALE[index % NOTE_SCALE.length];
-}
-
-// Nothing is sent while the sound is locked, so the first hovers don't pile up and burst out at the first click
-document.addEventListener("letter-hover", (event) => {
-  if (!devices.synth || audioContext.state !== "running") return;
-  const note = noteForLetter(event.detail.index);
-  const now = audioContext.currentTime * 1000; // RNBO schedules in milliseconds on the audio clock
-  devices.synth.scheduleEvent(new RNBO.MIDIEvent(now, 0, [0x90, note, NOTE_VELOCITY]));
-  devices.synth.scheduleEvent(new RNBO.MIDIEvent(now + NOTE_LENGTH_MS, 0, [0x80, note, 0]));
-});
-
 function fadeSound(target, seconds) {
   const now = audioContext.currentTime;
   for (const gate of [fadeGain, variousGain]) {
@@ -980,13 +857,13 @@ function fadeSound(target, seconds) {
   }
 }
 
-// A page of data is showing and the plane count of its place has arrived: the synth is heard
+// A page of a place is showing, its time is not up, and its plane count has arrived: the synth is heard
 function showDataSound() {
-  if (currentView !== "result") return;
+  if (currentView !== "result" || !listening) return;
   fadeSound(1, 0.05);
 }
 
-// The page of data goes away: the sound fades out
+// The page of data goes away, or its time is up: the sound fades out
 function hideDataSound(fadeSeconds) {
   fadeSound(0, fadeSeconds);
 }
@@ -1061,7 +938,6 @@ const TRY_DATA = {
 };
 
 const tryColumnsEl = document.getElementById("try-columns");
-const tryNextButton = document.getElementById("try-next");
 const stripControls = []; // the switch and the slider of each strip of the mixer
 // Piece of data → what shows it: every field, slider or switch has a `show(value)` that puts a number into it (the same
 // piece can stand under more than one instrument)
@@ -1359,7 +1235,8 @@ function buildTry() {
 }
 
 // The page opens with every piece of data at its starting number, and the sound ready for them. Every instrument starts
-// off: the user switches on the ones to hear.
+// off: the listener switches on the ones to hear. The bar counts the learning time down, and when it is up it says that
+// the listener can go on.
 function openTry() {
   for (const [name, item] of Object.entries(TRY_DATA)) {
     for (const control of dataControls.get(name) ?? []) control.show(item.start);
@@ -1368,6 +1245,7 @@ function openTry() {
   showView("try");
   setSoundData(Object.fromEntries(Object.entries(TRY_DATA).map(([name, item]) => [name, item.start])));
   fadeSound(1, 0.3);
+  startCountdown(STUDY.learnSeconds, () => setBar("You can go on", "next", leaveTry));
 }
 
 // The mixer goes back to the volume the sound was set at, with every instrument on (the places play the full mix) or off
@@ -1381,18 +1259,129 @@ function resetStrips(on = true) {
   });
 }
 
-// On to the world: the sound of the numbers that were played fades out, and the places have their own
-tryNextButton.addEventListener("click", () => {
+// On to the places: the sound of the numbers that were played fades out, and the places have their own
+function leaveTry() {
   // A number that was typed and is still waiting is dropped: it must not go into the sound of a place
   for (const controls of dataControls.values()) for (const control of controls) control.cancelTyped?.();
   fadeSound(0, 0.2);
   setTimeout(() => resetStrips(true), 300); // once nothing can be heard, so that an output that was switched off does not blip back
   showView("pick");
-});
+}
+
+// ── The study ─────────────────────────────────────────────────────────────────
+
+// The time that is left is counted down in the bar. It runs on a deadline, so a slow page or a hidden tab does not make it
+// late; the seconds shown are those of the study, however fast ?speed makes it pass.
+let countdown = null;
+const formatTime = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+function stopCountdown() {
+  clearInterval(countdown);
+  countdown = null;
+}
+
+function startCountdown(seconds, onEnd) {
+  stopCountdown();
+  const end = performance.now() + (seconds * 1000) / SPEED;
+  const show = () => {
+    const left = Math.max(0, Math.ceil(((end - performance.now()) * SPEED) / 1000));
+    barTextEl.textContent = formatTime(left);
+    if (left > 0) return;
+    stopCountdown();
+    onEnd();
+  };
+  barTextEl.classList.remove("error");
+  barNextEl.hidden = true;
+  countdown = setInterval(show, 250);
+  show();
+}
+
+// What the bar says, and the arrow after it with what it does (no label, no arrow)
+let barAction = null;
+function setBar(text, label = null, action = null) {
+  barTextEl.textContent = text;
+  barTextEl.classList.remove("error");
+  barAction = action;
+  barNextEl.hidden = label === null;
+  if (label === null) return;
+  const arrow = document.createElement("span");
+  arrow.setAttribute("aria-hidden", "true");
+  arrow.textContent = "→";
+  barNextEl.replaceChildren(`${label} `, arrow);
+}
+barNextEl.addEventListener("click", () => barAction?.());
+
+// The page of a place plays the sound of its data for the time it is given: `listening` is true then. When the time is up
+// the data stops coming and the sound fades out, and the bar offers the way on.
+let listening = false;
+let busy = false; // a place is being opened: a second click on the way on waits
+
+function endListening() {
+  listening = false;
+  clearTimeout(planesTimer);
+  planesCity = null;
+  fadeSound(0, STUDY.fadeSeconds);
+}
+
+// Opens the place and listens to it for `seconds`, then calls `onEnd`. Resolves to true when the place is on the screen.
+async function listenTo(city, seconds, onEnd) {
+  if (!(await openCity(city))) return false;
+  listening = true;
+  startCountdown(seconds, () => {
+    endListening();
+    onEnd();
+  });
+  return true;
+}
+
+// The places of the list: the listener chooses the first, and each one after it is offered in the bar (the next of the
+// list that has not been heard), until there have been STUDY.places of them. Then comes the listener's own city.
+const heard = []; // the places of the list that have been listened to, in order
+const placeName = (city) => `${city.name}, ${city.country}`;
+
+function chooseFromList(city) {
+  if (busy) return;
+  heard.length = 0;
+  listenToListPlace(city);
+}
+
+async function listenToListPlace(city) {
+  if (busy) return;
+  busy = true;
+  hideDataSound(0.2); // what is still fading out from the place before is cut short
+  if (await listenTo(city, STUDY.placeSeconds, afterListPlace)) heard.push(placeName(city));
+  busy = false;
+}
+
+function afterListPlace() {
+  const next = heard.length < STUDY.places ? unusualCities.find((city) => !heard.includes(placeName(city))) : undefined;
+  if (next) setBar("", placeName(next), () => listenToListPlace(next));
+  else setBar("", "next", openOwn);
+}
+
+// The listener's own city: only a line to type it in, then six minutes of it, then the thanks
+function openOwn() {
+  hideDataSound(0.2);
+  input.value = "";
+  ownStatusEl.textContent = "";
+  showView("own");
+}
+
+async function listenToOwn(cityOrPromise) {
+  if (busy) return;
+  busy = true;
+  hideDataSound(0.2);
+  await listenTo(cityOrPromise, STUDY.ownSeconds, () => setBar("", "next", openThanks));
+  busy = false;
+}
+
+function openThanks() {
+  hideDataSound(0.2);
+  showView("thanks");
+}
 
 buildTitle();
 buildTry();
-initMap();
 loadExtremes();
 setupSound();
 if (new URLSearchParams(location.search).has("debug")) startDebugPanel();

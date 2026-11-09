@@ -938,7 +938,9 @@ const TRY_DATA = {
 };
 
 const tryColumnsEl = document.getElementById("try-columns");
-const stripControls = []; // the switch and the slider of each strip of the mixer
+// The switches and sliders of each strip of the mixer (those of the try me page, and those on the page of a place: an
+// instrument can be in more than one column there), in the order of INSTRUMENTS
+const stripControls = INSTRUMENTS.map(() => []);
 // Piece of data → what shows it: every field, slider or switch has a `show(value)` that puts a number into it (the same
 // piece can stand under more than one instrument)
 const dataControls = new Map();
@@ -953,12 +955,74 @@ const rangeText = ({ min, max, unit, steps }) => {
   return unit ? `${unit}, any number` : "any number";
 };
 
-// Shows the state of a strip: the label of its switch and the position of its slider
+// Shows the state of a strip in every switch and slider of it: the label of the switch ("on" or "off" on the try me page;
+// on the page of a place the switch carries the name of the instrument, and its state is the colour) and the position of
+// the slider
 function showStrip(index) {
-  const { toggle, slider } = stripControls[index];
-  toggle.textContent = strips[index].on ? "on" : "off";
-  toggle.setAttribute("aria-pressed", String(strips[index].on));
-  slider.value = strips[index].volume;
+  const { on, volume } = strips[index];
+  for (const { toggle, slider, named } of stripControls[index]) {
+    toggle.textContent = named ? INSTRUMENTS[index].name : on ? "on" : "off";
+    toggle.setAttribute("aria-pressed", String(on));
+    slider.value = volume;
+  }
+}
+
+// The switch and the volume of an instrument: the listener can turn it off, or down. `named`: the switch has the name of
+// the instrument on it.
+function buildStripControls(index, named) {
+  const strip = strips[index];
+
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "strip-toggle";
+  toggle.addEventListener("click", () => {
+    strip.on = !strip.on;
+    showStrip(index);
+    updateStrip(strip);
+  });
+
+  const slider = document.createElement("input");
+  slider.type = "range";
+  [slider.min, slider.max, slider.step] = [0, 1, 0.01];
+  slider.setAttribute("aria-label", `Volume of ${INSTRUMENTS[index].name}`);
+  slider.addEventListener("input", () => {
+    strip.volume = Number(slider.value);
+    showStrip(index);
+    updateStrip(strip);
+  });
+
+  stripControls[index].push({ toggle, slider, named });
+  showStrip(index);
+  return { toggle, slider };
+}
+
+// The page of a place: on top of each column, the buttons of the instruments that play its data (the same ones as on the
+// try me page: a button with the name of the instrument, black while it plays, and a line under it to turn it down). The
+// weather is Air's, the air quality Rythm's, the sea is SeaBass's and inLand's, and the planes are Air's again; an
+// instrument in two columns is one, and its two buttons move together. What is switched off or down stays so from place to
+// place.
+const COLUMN_INSTRUMENTS = {
+  "weather-column": ["Air"],
+  "air-column": ["Rythm"],
+  "sea-column": ["SeaBass", "inLand"],
+  "planes-column": ["Air"],
+};
+
+function buildPlaceStrips() {
+  for (const [id, names] of Object.entries(COLUMN_INSTRUMENTS)) {
+    const holder = document.createElement("div");
+    holder.className = "strips";
+    holder.setAttribute("role", "group");
+    holder.setAttribute("aria-label", "Instruments of this column");
+    for (const name of names) {
+      const { toggle, slider } = buildStripControls(INSTRUMENTS.findIndex((instrument) => instrument.name === name), true);
+      const unit = document.createElement("div");
+      unit.className = "strip";
+      unit.append(toggle, slider);
+      holder.append(unit);
+    }
+    document.getElementById(id).prepend(holder);
+  }
 }
 
 // Sets a piece of data: every field, slider and switch that shows it shows the new number (but the one it came from,
@@ -1172,8 +1236,6 @@ function buildTry() {
   });
 
   INSTRUMENTS.forEach((instrument, index) => {
-    const strip = strips[index];
-
     const head = document.createElement("div");
     head.className = "instrument-head";
     const number = document.createElement("p");
@@ -1184,24 +1246,7 @@ function buildTry() {
     name.textContent = instrument.name;
     head.append(number, name);
 
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "strip-toggle";
-    toggle.addEventListener("click", () => {
-      strip.on = !strip.on;
-      showStrip(index);
-      updateStrip(strip);
-    });
-
-    const slider = document.createElement("input");
-    slider.type = "range";
-    [slider.min, slider.max, slider.step] = [0, 1, 0.01];
-    slider.setAttribute("aria-label", `Volume of ${instrument.name}`);
-    slider.addEventListener("input", () => {
-      strip.volume = Number(slider.value);
-      updateStrip(strip);
-    });
-
+    const { toggle, slider } = buildStripControls(index, false);
     const mix = document.createElement("div");
     mix.className = "instrument-mix";
     mix.append(toggle, slider);
@@ -1211,8 +1256,6 @@ function buildTry() {
     place(head, index, index, 1);
     place(mix, index, index, 2);
     tryColumnsEl.append(head, mix);
-    stripControls.push({ toggle, slider });
-    showStrip(index);
   });
 
   for (let row = 0; row < rows - 2; row++) {
@@ -1382,6 +1425,7 @@ function openThanks() {
 
 buildTitle();
 buildTry();
+buildPlaceStrips();
 loadExtremes();
 setupSound();
 if (new URLSearchParams(location.search).has("debug")) startDebugPanel();

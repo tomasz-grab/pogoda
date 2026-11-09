@@ -226,8 +226,43 @@ h1 {
   margin: 12px 0 0;
 }
 
+/* Nothing to say: no room taken, so that what is on the page stays exactly in the middle */
+.status:empty {
+  display: none;
+}
+
 .hint {
   margin: 32px 0 12px;
+}
+
+/* The two pages where a city is chosen (the list of places, and the line of the listener's own city) have what there is on
+   them in the middle of the window, as the intro has the title. Under the page are the roll-out and the padding of the body
+   (--below), over it the padding of the body (--above): the page is as tall as what is left, and the top padding makes the
+   middle of its content the middle of the window. */
+#pick-view,
+#own-view {
+  --above: 40px;
+  --below: 112px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - var(--above) - var(--below));
+  padding-top: calc(var(--below) - var(--above));
+  text-align: center;
+}
+
+#pick-view h1 {
+  margin-bottom: 8px;
+}
+
+#pick-view .hint {
+  margin: 0 0 24px;
+}
+
+#own-view .search-box {
+  width: 100%;
+  max-width: 460px;
 }
 
 .extremes-status {
@@ -240,6 +275,7 @@ h1 {
 
 /* The list of places with unusual weather: boxes one under another */
 .extremes-list {
+  width: 100%;
   max-width: 460px;
   margin: 0;
   padding: 0;
@@ -388,6 +424,29 @@ input[type="range"]:focus-visible {
 .strip-toggle[aria-pressed="false"] {
   color: #000;
   background: #fff;
+}
+
+/* The instruments of a column on the page of a place: a button with the name of each (black while it plays, white when it is
+   off) and a line under it to turn it down */
+.strips {
+  display: flex;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #000;
+}
+
+.strip {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.strips .strip-toggle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .strip-toggle:focus-visible {
@@ -681,6 +740,12 @@ input[type="range"]:focus-visible {
 @media (max-width: 480px) {
   body {
     padding: 24px 16px 48px;
+  }
+
+  #pick-view,
+  #own-view {
+    --above: 24px;
+    --below: 96px;
   }
 
   .search input {

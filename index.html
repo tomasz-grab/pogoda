@@ -60,8 +60,10 @@
 
       <h2 id="place" class="place"></h2>
 
+      <!-- On top of each column are the buttons of the instruments that play its data (made in app.js): the listener can
+           turn one off, or down -->
       <div class="columns">
-        <section class="column" aria-label="Weather">
+        <section class="column" id="weather-column" aria-label="Weather">
           <dl>
             <div><dt>Temperature</dt><dd id="temp"></dd></div>
             <div><dt>Normal at this hour</dt><dd id="normal-range">–</dd></div>
@@ -89,7 +91,7 @@
           <p id="sea-note" class="column-note"></p>
         </section>
 
-        <section class="column" aria-label="Planes">
+        <section class="column" id="planes-column" aria-label="Planes">
           <dl>
             <div><dt>Planes in the air</dt><dd id="planes-count">–</dd></div>
           </dl>

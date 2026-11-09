@@ -7,7 +7,7 @@ The study, page by page:
 1. **Intro**: the title blinks (NOW, once every 1.5 seconds, WARMING once every 3), and "start".
 2. **Try me** (3 minutes): the listener learns how it works. Four instruments (Air, Rythm, SeaBass, inLand), all off to begin with, each with its data to play. When the time is up the page says that the listener can go on.
 3. **Weather**: the places with unusual weather right now (a list; the listener chooses one).
-4. **Four places** (a minute each): the first is the listener's choice, then the bar offers three more of the list, one by one. The sound fades out when the minute is up.
+4. **Four places** (a minute each): the first is the listener's choice, then the bar offers three more of the list, one by one. The sound fades out when the minute is up. On top of each column of the page are the buttons of the instruments that play its data (Air, Rythm, SeaBass, inLand): the listener can turn one off, or down, and it stays so from place to place.
 5. **Type your city** (6 minutes): the listener types the city where they are, and hears it.
 6. **Thanks**: "Thanks a lot for listening! Now please fill out the part 2 of the forms."
 

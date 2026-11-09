@@ -138,12 +138,11 @@ h1 {
   transform: translateX(4px);
 }
 
-/* Search: a single line, no boxes */
+/* Search: the line to type in, with no lines or boxes around it */
 .search {
   display: flex;
   align-items: baseline;
   gap: 16px;
-  border-bottom: 1px solid #000;
 }
 
 .search input {
@@ -172,16 +171,17 @@ h1 {
   color: #000;
   background: none;
   border: none;
-  border-bottom: 1px solid transparent;
   cursor: pointer;
 }
 
-.search button:hover,
+.search button:hover {
+  opacity: 0.55;
+}
+
 .search button:focus-visible,
-.link:hover,
 .link:focus-visible {
-  border-bottom-color: #000;
-  outline: none;
+  outline: 1px dashed #000;
+  outline-offset: 3px;
 }
 
 /* The suggestions float under the search line, over whatever is below it, so nothing jumps while typing */
@@ -210,7 +210,6 @@ h1 {
   color: #000;
   background: none;
   border: none;
-  border-bottom: 1px solid #000;
   cursor: pointer;
 }
 
@@ -273,7 +272,7 @@ h1 {
   display: none;
 }
 
-/* The list of places with unusual weather: boxes one under another */
+/* The list of places with unusual weather: one under another, between two vertical lines */
 .extremes-list {
   width: 100%;
   max-width: 460px;
@@ -298,14 +297,9 @@ h1 {
   color: #000;
   background: none;
   border: none;
-  border-top: 1px solid #000;
   border-left: 1px solid #000;
   border-right: 1px solid #000;
   cursor: pointer;
-}
-
-.extremes-list li:last-child button {
-  border-bottom: 1px solid #000;
 }
 
 .extremes-list button:hover,
@@ -366,7 +360,7 @@ input[type="range"]:focus-visible {
 /* The try me table: the four instruments are its columns and their data its rows. The colour of an instrument is a layer
    behind its column (.tint, with --tint); every cell is placed by app.js with --col and --span (its columns) and --row,
    and --col2 and --row2 where the columns wrap into two bands of two. A piece of data that both instruments of a pair take
-   is one cell across the two, with both colours behind it. A line is the top of a row. */
+   is one cell across the two, with both colours behind it. There are no lines between the rows: the sliders are the lines. */
 .columns.instruments {
   gap: 0 1px;
 }
@@ -432,7 +426,6 @@ input[type="range"]:focus-visible {
   display: flex;
   gap: 12px;
   padding: 10px 12px;
-  border-bottom: 1px solid #000;
 }
 
 .strip {
@@ -454,8 +447,8 @@ input[type="range"]:focus-visible {
   outline-offset: 3px;
 }
 
-/* A piece of data: a line above it, from edge to edge of its cell. Across two instruments the number keeps to the left half
-   and the slider goes the whole way. */
+/* A piece of data: a cell of the table. Across two instruments the number keeps to the left half and the slider goes the
+   whole way. */
 .datum-wide .datum-value {
   max-width: 45%;
 }
@@ -465,7 +458,6 @@ input[type="range"]:focus-visible {
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
-  border-top: 1px solid #000;
 }
 
 .datum label {
@@ -521,9 +513,9 @@ input[type="range"]:focus-visible {
   background: #000;
 }
 
-/* A number that is typed and not sent yet: it goes on Enter, or a few seconds after the last key */
+/* A number that is typed and not sent yet (it goes on Enter, or a few seconds after the last key) is grey until it is sent */
 .datum input[type="number"].pending {
-  border-bottom-style: dashed;
+  color: rgba(0, 0, 0, 0.4);
 }
 
 .datum input[type="number"] {
@@ -538,7 +530,6 @@ input[type="range"]:focus-visible {
   color: #000;
   background: none;
   border: none;
-  border-bottom: 1px solid #000;
   border-radius: 0;
   outline: none;
 }
@@ -556,7 +547,6 @@ input[type="range"]:focus-visible {
   margin-top: 32px;
   padding: 14px 0;
   background: #fff;
-  border-top: 1px solid #000;
 }
 
 .bar-text {
@@ -613,14 +603,16 @@ input[type="range"]:focus-visible {
   margin: 8px 0 24px;
 }
 
-/* Four boxed columns side by side: weather, air quality, nearest sea, planes. The lines between them are the
-   1px gaps showing the black background, so they stay right when the columns wrap into two rows */
+/* Four columns side by side: weather, air quality, nearest sea, planes. The lines are vertical only: the two sides, and
+   between the columns the 1px gaps showing the black background (there is no gap between rows, when the columns wrap) */
 .columns {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1px;
+  column-gap: 1px;
+  row-gap: 0;
   background: #000;
-  border: 1px solid #000;
+  border-left: 1px solid #000;
+  border-right: 1px solid #000;
 }
 
 .column {
@@ -663,10 +655,6 @@ input[type="range"]:focus-visible {
 
 .column dl > div {
   padding: 10px 12px;
-}
-
-.column dl > div + div {
-  border-top: 1px solid #000;
 }
 
 .column dt {
@@ -751,7 +739,7 @@ input[type="range"]:focus-visible {
   }
 }
 
-/* Narrower screens: the four columns wrap into two rows of two (the instruments of the second row have a line above them) */
+/* Narrower screens: the four columns wrap into two rows of two */
 @media (max-width: 720px) {
   .columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -760,10 +748,6 @@ input[type="range"]:focus-visible {
   .tint {
     grid-column: var(--col2);
     grid-row: var(--row2) / span var(--rows);
-  }
-
-  .tint[data-band="1"] {
-    border-top: 1px solid #000;
   }
 
   .try-cell {

@@ -425,21 +425,31 @@ function distanceKm(lat1, lon1, lat2, lon2) {
 
 // The NOAA server now and then answers 5xx or drops a connection: try twice before giving up. When it is really
 // down (a connection that never opens), the failure is remembered for a minute, so that every place opened in the
-// meantime gets "unavailable" at once instead of waiting for the time-out again.
+// meantime gets "unavailable" at once instead of waiting for the time-out again. The log says why there is no sea
+// temperature once when it goes down, and once again when the server answers again.
+const ERDDAP_HOST = new URL(ERDDAP_URL).host;
 let erddapDownUntil = 0;
+let erddapDown = false; // the log has said that it is down
 async function fetchErddap(dataset, query) {
-  if (Date.now() < erddapDownUntil) throw new Error("NOAA ERDDAP is not reachable right now");
+  if (Date.now() < erddapDownUntil) throw new Error(`NOAA ERDDAP (${ERDDAP_HOST}) is not reachable, so there is no sea temperature for now`);
   for (let attempt = 1; ; attempt++) {
     try {
       const response = await fetch(`${ERDDAP_URL}/${dataset}.json?${query}`, { signal: AbortSignal.timeout(8000) });
-      if (response.ok) return (await response.json()).table.rows; // [time, zlev, latitude, longitude, sst]
+      if (response.ok) {
+        if (erddapDown) console.log(`NOAA ERDDAP (${ERDDAP_HOST}) answers again: the sea temperature is back`);
+        erddapDown = false;
+        return (await response.json()).table.rows; // [time, zlev, latitude, longitude, sst]
+      }
       if (response.status < 500) throw Object.assign(new Error(`NOAA ERDDAP responded with error ${response.status}`), { final: true });
       throw new Error(`NOAA ERDDAP responded with error ${response.status}`);
     } catch (error) {
       if (error.final) throw error;
       if (attempt >= 2) {
         erddapDownUntil = Date.now() + 60 * 1000;
-        throw error;
+        const reason = error.name === "TimeoutError" ? "no answer within 8 seconds" : error.cause?.code ?? error.message;
+        if (!erddapDown) console.error(`NOAA ERDDAP (${ERDDAP_HOST}) does not answer (${reason}): there is no sea temperature until it does, and the server tries again every minute`);
+        erddapDown = true;
+        throw new Error(`NOAA ERDDAP (${ERDDAP_HOST}) does not answer (${reason})`);
       }
       await sleep(800);
     }

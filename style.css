@@ -569,12 +569,14 @@ input[type="range"]:focus-visible {
   text-align: right;
 }
 
-/* "NOW, WARMING" on the page of a place: it comes and goes slowly, once every 10 seconds, and nothing happens when it is
-   clicked. People who ask their system for less motion get it steady. */
+/* "NOW" on the page of a place, the big word of the page, set like the title of the intro: it comes and goes slowly, once
+   every 10 seconds, and nothing happens when it is clicked. People who ask their system for less motion get it steady. */
 .mark {
   margin: 0;
+  font-size: clamp(64px, 17vw, 150px);
   font-weight: 500;
-  letter-spacing: -0.01em;
+  line-height: 1;
+  letter-spacing: -0.05em;
   pointer-events: none;
   user-select: none;
   animation: breathe 10s ease-in-out infinite;
@@ -606,13 +608,9 @@ input[type="range"]:focus-visible {
   letter-spacing: -0.04em;
 }
 
-/* The only large text on the page: place and country */
+/* The name of the place and its country are as small as the data under them (the big word of the page is NOW) */
 .place {
-  margin: 32px 0 24px;
-  font-size: clamp(40px, 10vw, 80px);
-  font-weight: 300;
-  line-height: 1.02;
-  letter-spacing: -0.04em;
+  margin: 8px 0 24px;
 }
 
 /* Four boxed columns side by side: weather, air quality, nearest sea, planes. The lines between them are the

@@ -272,7 +272,7 @@ h1 {
   display: none;
 }
 
-/* The list of places with unusual weather: one under another, between two vertical lines */
+/* The list of places with unusual weather, a table: boxes one under another */
 .extremes-list {
   width: 100%;
   max-width: 460px;
@@ -297,9 +297,14 @@ h1 {
   color: #000;
   background: none;
   border: none;
+  border-top: 1px solid #000;
   border-left: 1px solid #000;
   border-right: 1px solid #000;
   cursor: pointer;
+}
+
+.extremes-list li:last-child button {
+  border-bottom: 1px solid #000;
 }
 
 .extremes-list button:hover,
@@ -360,7 +365,7 @@ input[type="range"]:focus-visible {
 /* The try me table: the four instruments are its columns and their data its rows. The colour of an instrument is a layer
    behind its column (.tint, with --tint); every cell is placed by app.js with --col and --span (its columns) and --row,
    and --col2 and --row2 where the columns wrap into two bands of two. A piece of data that both instruments of a pair take
-   is one cell across the two, with both colours behind it. There are no lines between the rows: the sliders are the lines. */
+   is one cell across the two, with both colours behind it. A line is the top of a row: the lines of a table stay. */
 .columns.instruments {
   gap: 0 1px;
 }
@@ -426,6 +431,7 @@ input[type="range"]:focus-visible {
   display: flex;
   gap: 12px;
   padding: 10px 12px;
+  border-bottom: 1px solid #000;
 }
 
 .strip {
@@ -447,8 +453,8 @@ input[type="range"]:focus-visible {
   outline-offset: 3px;
 }
 
-/* A piece of data: a cell of the table. Across two instruments the number keeps to the left half and the slider goes the
-   whole way. */
+/* A piece of data: a line above it, from edge to edge of its cell (a line of the table). Across two instruments the number
+   keeps to the left half and the slider goes the whole way. */
 .datum-wide .datum-value {
   max-width: 45%;
 }
@@ -458,6 +464,7 @@ input[type="range"]:focus-visible {
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
+  border-top: 1px solid #000;
 }
 
 .datum label {
@@ -603,16 +610,14 @@ input[type="range"]:focus-visible {
   margin: 8px 0 24px;
 }
 
-/* Four columns side by side: weather, air quality, nearest sea, planes. The lines are vertical only: the two sides, and
-   between the columns the 1px gaps showing the black background (there is no gap between rows, when the columns wrap) */
+/* Four boxed columns side by side: weather, air quality, nearest sea, planes: a table. The lines between them are the
+   1px gaps showing the black background, so they stay right when the columns wrap into two rows */
 .columns {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  column-gap: 1px;
-  row-gap: 0;
+  gap: 1px;
   background: #000;
-  border-left: 1px solid #000;
-  border-right: 1px solid #000;
+  border: 1px solid #000;
 }
 
 .column {
@@ -655,6 +660,10 @@ input[type="range"]:focus-visible {
 
 .column dl > div {
   padding: 10px 12px;
+}
+
+.column dl > div + div {
+  border-top: 1px solid #000;
 }
 
 .column dt {
@@ -739,7 +748,7 @@ input[type="range"]:focus-visible {
   }
 }
 
-/* Narrower screens: the four columns wrap into two rows of two */
+/* Narrower screens: the four columns wrap into two rows of two (the instruments of the second row have a line above them) */
 @media (max-width: 720px) {
   .columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -748,6 +757,10 @@ input[type="range"]:focus-visible {
   .tint {
     grid-column: var(--col2);
     grid-row: var(--row2) / span var(--rows);
+  }
+
+  .tint[data-band="1"] {
+    border-top: 1px solid #000;
   }
 
   .try-cell {

@@ -67,11 +67,11 @@ const STATIC_FILES = {
   "/app.js": ["app.js", "text/javascript"],
   // the three RNBO patches that make the sound: MIDIControl (the data in, MIDI out), AirSynth (MIDI and data in, sound out)
   // and the "various" synth (data in, sound out), which plays the two recordings below
-  "/261104/MIDIControl261104.export.json": ["261104/MIDIControl261104.export.json", "application/json"],
-  "/261104/AirSynth261104.export.json": ["261104/AirSynth261104.export.json", "application/json"],
-  "/261104/various.export.json": ["261104/various.export.json", "application/json"],
-  "/261104/media/forest.mp3": ["261104/media/forest.mp3", "audio/mpeg"],
-  "/261104/media/sea.mp3": ["261104/media/sea.mp3", "audio/mpeg"],
+  "/261110/MIDIControl261110.json": ["261110/MIDIControl261110.json", "application/json"],
+  "/261110/AirSynth261110.json": ["261110/AirSynth261110.json", "application/json"],
+  "/261110/various261110.json": ["261110/various261110.json", "application/json"],
+  "/261110/media/forest.mp3": ["261110/media/forest.mp3", "audio/mpeg"],
+  "/261110/media/sea.mp3": ["261110/media/sea.mp3", "audio/mpeg"],
 };
 
 function planesRequest(lat, lon) {
@@ -588,6 +588,11 @@ const server = http.createServer(async (req, res) => {
       console.error(error.message);
       return sendJson(res, 502, { error: "Could not fetch plane data." });
     }
+  }
+
+  // The big cities of the list (name, country, place): the cruise at the end of the study picks its places from them
+  if (url.pathname === "/api/cities") {
+    return sendJson(res, 200, CITIES.map(({ name, country, latitude, longitude }) => ({ name, country, latitude, longitude })));
   }
 
   if (url.pathname === "/api/anomalies") {

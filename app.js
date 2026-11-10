@@ -14,13 +14,18 @@ const TITLE_WORDS = ["NOW,", "WARMING"];
 // The study, page by page: 1 intro (the title blinks), 2 try me (the listener learns how it works: 3 minutes), 3 pick
 // (the places with unusual weather: the listener chooses one), 4 result (the data of a place, and its sound: a minute for
 // each of four places of the list, the three after the first offered one by one), 5 own (the listener types the city where
-// they are), 4 result again (six minutes) and 6 thanks. The pages of try me and of a place have a bar with the time
-// that is left. ?speed=30 makes the study 30 times faster, to try it out.
+// they are), 4 result again (six minutes), then the cruise (the page switches between places picked at random, 20 seconds
+// each, 3 minutes in all) and 6 thanks. The pages of try me and of a place have a bar with the time that is left.
+// ?speed=30 makes the study 30 times faster, to try it out; ?debug adds buttons to jump from page to page and to end the
+// running timer at once.
 const STUDY = {
   learnSeconds: 3 * 60,
   placeSeconds: 60,
   places: 4,
   ownSeconds: 6 * 60,
+  cruisePlaces: 9,
+  cruisePlaceSeconds: 20,
+  cruisePlanesAheadSeconds: 6, // the plane count is only good for seconds, so it is asked for this long before its place comes
   fadeSeconds: 3, // how long the sound takes to fade out when the time of a place is up
 };
 const SPEED = Math.max(1, Number(new URLSearchParams(location.search).get("speed")) || 1);
@@ -65,8 +70,75 @@ function setStatus(message, isError = false) {
   element.classList.toggle("error", isError);
 }
 
+// ── Asking for the data of a place ────────────────────────────────────────────
+
+// The data of a place can be asked for before the place is on the screen (the cruise at the end of the study does it for
+// the places it is going to visit, so that nothing has to be waited for when they come). `prefetch(url)` starts a request
+// and keeps its answer (read at once, so that a long wait does not spoil it); `request(url)` is `fetch`, but uses a kept
+// answer, once, when there is a fresh one, and asks again when there is none or it was a failure.
+const PREFETCH_KEEP_MS = 15 * 60 * 1000;
+const prefetched = new Map();
+
+function prefetch(url) {
+  const kept = prefetched.get(url);
+  if (kept && Date.now() - kept.at < PREFETCH_KEEP_MS) return kept.answer;
+  const answer = fetch(url, { signal: AbortSignal.timeout(90000) }).then(async (response) => ({
+    ok: response.ok,
+    status: response.status,
+    data: response.ok ? await response.json() : null,
+  }));
+  answer.catch(() => {}); // a failure is only noticed when the answer is wanted
+  prefetched.set(url, { answer, at: Date.now() });
+  return answer;
+}
+
+async function request(url, options) {
+  const kept = prefetched.get(url);
+  prefetched.delete(url);
+  if (kept && Date.now() - kept.at < PREFETCH_KEEP_MS) {
+    try {
+      const { ok, data } = await kept.answer;
+      if (ok) return { ok: true, status: 200, json: async () => data };
+    } catch {
+      // it is asked for again below
+    }
+  }
+  return fetch(url, options);
+}
+
+// The address of each request a page of a place makes, so that the page and the asking beforehand use the same ones
+const apiUrl = (name, params) => `api/${name}?${new URLSearchParams(params)}`;
+const weatherUrl = (city) => `${FORECAST_URL}?${new URLSearchParams({
+  latitude: city.latitude,
+  longitude: city.longitude,
+  current: "temperature_2m,relative_humidity_2m,wind_speed_10m",
+  timezone: "auto",
+})}`;
+const airUrl = (city) => `${AIR_QUALITY_URL}?${new URLSearchParams({ latitude: city.latitude, longitude: city.longitude, current: "european_aqi", timezone: "auto" })}`;
+const coastUrl = (city) => apiUrl("coast", { lat: city.latitude, lon: city.longitude });
+const seaUrl = (city) => apiUrl("sea", { lat: city.latitude, lon: city.longitude });
+const planesUrl = (city) => apiUrl("planes", { lat: city.latitude, lon: city.longitude });
+// The normal temperature is asked for the place's own date and hour: "now" is the local time of the weather data
+function normalUrl(city, weather) {
+  const [, month, day] = weather.current.time.slice(0, 10).split("-").map(Number);
+  const [hours, minutes] = weather.current.time.slice(11, 16).split(":").map(Number);
+  return apiUrl("normal", { lat: city.latitude, lon: city.longitude, month, day, hour: hours + minutes / 60 });
+}
+function seaNormalUrl(sea) {
+  const [, month, day] = sea.date.split("-").map(Number);
+  return apiUrl("sea-normal", { lat: sea.latitude, lon: sea.longitude, month, day });
+}
+
 async function fetchJson(url, params) {
-  const response = await fetch(`${url}?${new URLSearchParams(params)}`);
+  const response = await request(`${url}?${new URLSearchParams(params)}`);
+  if (!response.ok) {
+    throw new Error(`The weather service returned an error (${response.status}).`);
+  }
+  return response.json();
+}
+
+async function fetchJsonAt(address) {
+  const response = await request(address);
   if (!response.ok) {
     throw new Error(`The weather service returned an error (${response.status}).`);
   }
@@ -145,22 +217,12 @@ form.addEventListener("submit", (event) => {
 // ── Weather ───────────────────────────────────────────────────────────────────
 
 function fetchWeather(city) {
-  return fetchJson(FORECAST_URL, {
-    latitude: city.latitude,
-    longitude: city.longitude,
-    current: "temperature_2m,relative_humidity_2m,wind_speed_10m",
-    timezone: "auto",
-  });
+  return fetchJsonAt(weatherUrl(city));
 }
 
 // Air quality is a bonus: if it fails, the rest of the page still works
 function fetchAirQuality(city) {
-  return fetchJson(AIR_QUALITY_URL, {
-    latitude: city.latitude,
-    longitude: city.longitude,
-    current: "european_aqi",
-    timezone: "auto",
-  }).catch(() => null);
+  return fetchJsonAt(airUrl(city)).catch(() => null);
 }
 
 // European Air Quality Index bands
@@ -248,11 +310,8 @@ async function loadNormal(city, weather) {
   setNormal("calculating…");
   setSoundData({ tempdeviation: 0 }); // until the normal is known the place counts as normal, not as the last one
 
-  const [, month, day] = weather.current.time.slice(0, 10).split("-").map(Number);
-  const [hours, minutes] = weather.current.time.slice(11, 16).split(":").map(Number);
   try {
-    const params = new URLSearchParams({ lat: city.latitude, lon: city.longitude, month, day, hour: hours + minutes / 60 });
-    const response = await fetch(`api/normal?${params}`);
+    const response = await request(normalUrl(city, weather));
     if (!response.ok) throw new Error();
     const normal = await response.json();
     if (city !== normalCity) return;
@@ -312,7 +371,7 @@ function showSeaDistance(km) {
 // the shore, which made a city on the beach 15 km from the sea. Resolves to the distance, or null if it is not available.
 async function loadCoastDistance(city) {
   try {
-    const response = await fetch(`api/coast?${new URLSearchParams({ lat: city.latitude, lon: city.longitude })}`);
+    const response = await request(coastUrl(city));
     if (!response.ok) throw new Error();
     const { distanceKm } = await response.json();
     if (city !== seaCity) return null;
@@ -336,7 +395,7 @@ async function loadSea(city) {
   const coast = loadCoastDistance(city);
   let haveTemperature = false;
   try {
-    const response = await fetch(`api/sea?${new URLSearchParams({ lat: city.latitude, lon: city.longitude })}`, { signal: AbortSignal.timeout(25000) });
+    const response = await request(seaUrl(city), { signal: AbortSignal.timeout(25000) });
     if (!response.ok) throw new Error();
     const sea = await response.json();
     const haveCoast = (await coast) !== null;
@@ -358,8 +417,7 @@ async function loadSea(city) {
     );
     haveTemperature = true;
 
-    const [, month, day] = sea.date.split("-").map(Number);
-    const normalResponse = await fetch(`api/sea-normal?${new URLSearchParams({ lat: sea.latitude, lon: sea.longitude, month, day })}`, { signal: AbortSignal.timeout(60000) });
+    const normalResponse = await request(seaNormalUrl(sea), { signal: AbortSignal.timeout(60000) });
     if (!normalResponse.ok) throw new Error();
     const normal = await normalResponse.json();
     if (city !== seaCity) return;
@@ -390,12 +448,15 @@ async function loadSea(city) {
 const VIEWS = { intro: introView, try: tryView, pick: pickView, own: ownView, result: resultView, thanks: thanksView };
 
 function showView(name) {
+  const changed = name !== currentView; // a place that follows a place (the cruise) leaves the page where it is
   currentView = name;
   for (const [key, element] of Object.entries(VIEWS)) element.hidden = key !== name;
   appEl.hidden = name === "intro";
   barEl.hidden = name !== "try" && name !== "result"; // the time that is left is shown on these two
-  rolloutEl.open = false;
-  window.scrollTo(0, 0);
+  if (changed) {
+    rolloutEl.open = false;
+    window.scrollTo(0, 0);
+  }
   // The line of the city is ready to type in, as long as a keyboard is the way in (on a phone it would cover the page)
   if (name === "own" && matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
 }
@@ -403,11 +464,13 @@ function showView(name) {
 // ── Result page ───────────────────────────────────────────────────────────────
 
 let openToken = 0; // the place opened last wins: a slower earlier one is dropped when it arrives
+let shownCity = null; // the place on the screen
 
-// Accepts a city or a promise of one. Resolves to true when the page of the place is on the screen.
-async function openCity(cityOrPromise) {
+// Accepts a city or a promise of one. Resolves to true when the page of the place is on the screen. A quiet opening says
+// nothing in the bar while it waits or when it fails (the cruise has the bar to itself).
+async function openCity(cityOrPromise, { quiet = false } = {}) {
   const token = ++openToken;
-  setStatus("Loading…");
+  if (!quiet) setStatus("Loading…");
   try {
     const city = await cityOrPromise;
     if (token !== openToken) return false;
@@ -417,13 +480,13 @@ async function openCity(cityOrPromise) {
     loadNormal(city, weather);
     loadSea(city);
     watchPlanes(city);
-    setStatus("");
+    if (!quiet) setStatus("");
     showView("result");
+    shownCity = city;
     return true;
   } catch (error) {
     if (token !== openToken) return false;
-    const message = error instanceof TypeError ? "Can't reach the weather service." : error.message;
-    setStatus(message, true);
+    if (!quiet) setStatus(error instanceof TypeError ? "Can't reach the weather service." : error.message, true);
     return false;
   }
 }
@@ -468,7 +531,7 @@ function watchPlanes(city) {
 
 async function updatePlanes(city) {
   try {
-    const response = await fetch(`api/planes?${new URLSearchParams({ lat: city.latitude, lon: city.longitude })}`);
+    const response = await request(planesUrl(city));
     if (!response.ok) throw new Error();
     const planes = await response.json();
     if (city !== planesCity) return;
@@ -575,7 +638,7 @@ startButton.addEventListener("click", openTry); // the first sound is the one of
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
-// Three RNBO patches exported from Max (the folder 261104) make the sound. The page feeds them with the data of the
+// Three RNBO patches exported from Max (the folder 261110) make the sound. The page feeds them with the data of the
 // place on the screen, in the units the page shows it in (the numbers are the inlets of the patches):
 //
 //   MIDIControl   in1 planes          in2 wind speed                        in3 air temperature     out1 ──▶ MIDI bytes ┐
@@ -593,9 +656,9 @@ startButton.addEventListener("click", openTry); // the first sound is the one of
 // listened to (see "The study"). The intro is silent.
 // Opening the page with ?debug shows what goes in and out of the patches.
 const PATCH_URLS = {
-  control: "261104/MIDIControl261104.export.json",
-  synth: "261104/AirSynth261104.export.json",
-  various: "261104/various.export.json",
+  control: "261110/MIDIControl261110.json",
+  synth: "261110/AirSynth261110.json",
+  various: "261110/various261110.json",
 };
 
 // The air quality goes into the sound as one of five steps, named as the European index names them (0 to 20 is good, 20 to
@@ -1316,15 +1379,25 @@ function leaveTry() {
 // The time that is left is counted down in the bar. It runs on a deadline, so a slow page or a hidden tab does not make it
 // late; the seconds shown are those of the study, however fast ?speed makes it pass.
 let countdown = null;
+let countdownEnd = null; // what the running countdown does when it ends
 const formatTime = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 function stopCountdown() {
   clearInterval(countdown);
   countdown = null;
+  countdownEnd = null;
+}
+
+// Ends the running countdown now (?debug has a button for it)
+function skipCountdown() {
+  const end = countdownEnd;
+  stopCountdown();
+  end?.();
 }
 
 function startCountdown(seconds, onEnd) {
   stopCountdown();
+  countdownEnd = onEnd;
   const end = performance.now() + (seconds * 1000) / SPEED;
   const show = () => {
     const left = Math.max(0, Math.ceil(((end - performance.now()) * SPEED) / 1000));
@@ -1402,20 +1475,132 @@ function afterListPlace() {
   else setBar("", "next", openOwn);
 }
 
-// The listener's own city: only a line to type it in, then six minutes of it, then the thanks
+// The listener's own city: only a line to type it in, then six minutes of it, then the offer of the cruise. The data of the
+// cruise is asked for from here on, in the background.
 function openOwn() {
   hideDataSound(0.2);
   input.value = "";
   ownStatusEl.textContent = "";
   showView("own");
+  prepareCruise().catch(() => {}); // when it fails, the cruise says so when it is asked for
 }
 
 async function listenToOwn(cityOrPromise) {
   if (busy) return;
   busy = true;
   hideDataSound(0.2);
-  await listenTo(cityOrPromise, STUDY.ownSeconds, () => setBar("", "next", openThanks));
+  await listenTo(cityOrPromise, STUDY.ownSeconds, () => setBar("", "take me on a cruise", startCruise));
   busy = false;
+}
+
+// ── The cruise ────────────────────────────────────────────────────────────────
+
+// The last three minutes of listening: STUDY.cruisePlaces places picked at random from the big cities of the server, the
+// page switching from one to the next by itself every STUDY.cruisePlaceSeconds. Nothing is to be waited for when a place
+// comes: from the page of the listener's own city on, the data of the places of the cruise is asked for in the background,
+// one place at a time (a new place makes the server count its normal temperature, which takes seconds, and the weather
+// service allows only so many calls in a minute). Only the plane count is asked for just before its place comes.
+let cruiseReady = null; // the promise of the route being picked
+let cruiseRoute = []; // the places of the cruise, in the order they come: a few more than needed, for the ones that fail
+let cruiseTimers = []; // the switches that are still to come, and the asking for plane counts
+
+const shuffled = (list) => {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+};
+
+// Asks for everything a page of a place needs except the plane count, and resolves when what the weather service and the
+// server's own counting answer is in. The sea (NOAA) is asked for on the side: it may be slow, or down, and the others
+// should not wait for it.
+async function prefetchPlace(city) {
+  const settled = [prefetch(coastUrl(city)), prefetch(airUrl(city))];
+  const sea = prefetch(seaUrl(city));
+  sea
+    .then((answer) => (answer.ok && answer.data.found ? prefetch(seaNormalUrl(answer.data)) : null))
+    .catch(() => {});
+  try {
+    const weather = await prefetch(weatherUrl(city));
+    if (weather.ok) settled.push(prefetch(normalUrl(city, weather.data)));
+  } catch {
+    // it is asked for again when the page needs it
+  }
+  await Promise.allSettled(settled);
+}
+
+const prefetchPlanes = (city) => prefetch(planesUrl(city));
+
+async function prefetchRoute() {
+  for (const city of cruiseRoute.slice(0, STUDY.cruisePlaces + 2)) await prefetchPlace(city);
+}
+
+function prepareCruise() {
+  cruiseReady ??= (async () => {
+    const response = await fetch("api/cities");
+    if (!response.ok) throw new Error("The big cities are not available.");
+    const heardNames = new Set(heard);
+    cruiseRoute = shuffled((await response.json()).filter((city) => !heardNames.has(placeName(city))));
+    prefetchRoute();
+  })();
+  cruiseReady.catch(() => (cruiseReady = null)); // it is tried again the next time
+  return cruiseReady;
+}
+
+function clearCruiseTimers() {
+  cruiseTimers.forEach(clearTimeout);
+  cruiseTimers = [];
+}
+
+// Shows the place of the route at `index`, or the next one that loads (a place that does not is skipped)
+async function showCruisePlace(route, index) {
+  for (let i = index; i < Math.min(route.length, index + 3); i++) {
+    if (await openCity(route[i], { quiet: true })) return true;
+  }
+  return false;
+}
+
+async function startCruise() {
+  if (busy) return;
+  busy = true;
+  hideDataSound(0.2);
+  try {
+    await prepareCruise();
+  } catch {
+    setStatus("The cruise is not available right now.", true);
+    busy = false;
+    return;
+  }
+
+  const ownName = shownCity ? placeName(shownCity) : "";
+  const route = cruiseRoute.filter((city) => placeName(city) !== ownName).slice(0, STUDY.cruisePlaces);
+  const slot = STUDY.cruisePlaceSeconds;
+  prefetchPlanes(route[0]);
+  listening = true; // before the first place opens: the sound comes in with its first plane count
+  if (!(await showCruisePlace(route, 0))) {
+    listening = false;
+    setStatus("The cruise is not available right now.", true);
+    busy = false;
+    return;
+  }
+
+  startCountdown(slot * route.length, finishCruise); // the bar counts the whole cruise down
+  route.forEach((city, index) => {
+    if (index === 0) return;
+    const switchAt = index * slot * 1000;
+    const planesAt = Math.max(0, switchAt - STUDY.cruisePlanesAheadSeconds * 1000);
+    cruiseTimers.push(setTimeout(() => prefetchPlanes(city), planesAt / SPEED));
+    cruiseTimers.push(setTimeout(() => showCruisePlace(route, index), switchAt / SPEED));
+  });
+  busy = false;
+}
+
+function finishCruise() {
+  clearCruiseTimers();
+  endListening();
+  setBar("", "next", openThanks);
 }
 
 function openThanks() {
@@ -1423,9 +1608,59 @@ function openThanks() {
   showView("thanks");
 }
 
+// ── For the researcher: ?debug ────────────────────────────────────────────────
+
+// Stops whatever the study is doing (the countdown, the switches of the cruise, the plane counts, the sound), so that it
+// can be started again from any page
+function stopStudy() {
+  stopCountdown();
+  clearCruiseTimers();
+  clearTimeout(planesTimer);
+  planesCity = null;
+  listening = false;
+  busy = false;
+  for (const controls of dataControls.values()) for (const control of controls) control.cancelTyped?.();
+  hideDataSound(0.2);
+}
+
+// Buttons to go to any page of the study at once, and to end the timer that is running (the page then goes on as if the
+// time had passed), so that the study can be gone through without waiting for it
+function startJumpPanel() {
+  const jumps = [
+    ["try me", () => openTry()],
+    ["list", () => { resetStrips(true); showView("pick"); }],
+    ["place", () => { resetStrips(true); if (unusualCities[0]) chooseFromList(unusualCities[0]); }],
+    ["own city", () => { resetStrips(true); openOwn(); }],
+    ["cruise", () => { resetStrips(true); startCruise(); }],
+    ["thanks", () => openThanks()],
+  ];
+  const panel = document.createElement("div");
+  panel.style.cssText = "position:fixed;right:8px;top:8px;z-index:99;display:flex;flex-wrap:wrap;gap:4px;max-width:300px;padding:6px;"
+    + "font:11px monospace;background:rgba(255,255,255,0.92);border:1px solid #000";
+  const button = (label, action) => {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.textContent = label;
+    element.style.cssText = "padding:2px 6px;font:inherit;color:#000;background:#fff;border:1px solid #000;border-radius:0;cursor:pointer";
+    element.addEventListener("click", action);
+    return element;
+  };
+  for (const [label, jump] of jumps) {
+    panel.append(button(label, () => {
+      stopStudy();
+      jump();
+    }));
+  }
+  panel.append(button("end timer", skipCountdown));
+  document.body.append(panel);
+}
+
 buildTitle();
 buildTry();
 buildPlaceStrips();
 loadExtremes();
 setupSound();
-if (new URLSearchParams(location.search).has("debug")) startDebugPanel();
+if (new URLSearchParams(location.search).has("debug")) {
+  startDebugPanel();
+  startJumpPanel();
+}

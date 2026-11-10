@@ -1,6 +1,6 @@
 # Now, Warming
 
-A listening study. The listener hears the weather of a place as sound: a plane count, wind, temperature, humidity, air quality, the sea. The sound is made by three RNBO patches exported from Max (`261104/`); the page feeds them with the data of the place on the screen.
+A listening study. The listener hears the weather of a place as sound: a plane count, wind, temperature, humidity, air quality, the sea. The sound is made by three RNBO patches exported from Max (`261110/`); the page feeds them with the data of the place on the screen.
 
 The study, page by page:
 
@@ -8,8 +8,9 @@ The study, page by page:
 2. **Try me** (3 minutes): the listener learns how it works. Four instruments (Air, Rythm, SeaBass, inLand), all off to begin with, each with its data to play. When the time is up the page says that the listener can go on.
 3. **Weather**: the places with unusual weather right now (a list; the listener chooses one).
 4. **Four places** (a minute each): the first is the listener's choice, then the bar offers three more of the list, one by one. The sound fades out when the minute is up. On top of each column of the page are the buttons of the instruments that play its data (Air, Rythm, SeaBass, inLand): the listener can turn one off, or down, and it stays so from place to place.
-5. **Type your city** (6 minutes): the listener types the city where they are, and hears it.
-6. **Thanks**: "Thanks a lot for listening! Now please fill out the part 2 of the forms."
+5. **Type your city** (6 minutes): the listener types the city where they are, and hears it. When the time is up the bar offers "take me on a cruise".
+6. **The cruise** (3 minutes): the page itself goes through 9 places picked at random from the big cities, 20 seconds each. The data of those places is asked for in the background from the page of the listener's own city on, so that nothing has to be waited for when the page switches.
+7. **Thanks**: "Thanks a lot for listening! Now please fill out the part 2 of the forms."
 
 The pages of data have a roll-out at the bottom: where the data comes from and how each temperature anomaly (air and sea) is counted.
 
@@ -29,7 +30,7 @@ node server.js
 
 Then open http://localhost:3000.
 
-To try the whole study without waiting for it, open http://localhost:3000/?speed=30 : every minute of the study then lasts two seconds. `?debug` shows what goes in and out of the patches.
+To try the whole study without waiting for it, open http://localhost:3000/?speed=30 : every minute of the study then lasts two seconds. `?debug` shows what goes in and out of the patches and adds buttons for the researcher: go to any page of the study at once (try me, list, place, own city, cruise, thanks) and "end timer", which ends the running timer as if its time had passed.
 
 Opening `index.html` by double-click does not work: the sound, the unusual weather list and the plane counter need the server.
 
@@ -44,4 +45,4 @@ Copy `.env.example` to `.env` and paste your key after `FLYITALY_API_KEY=`. The 
 - `app.js` — the study (pages, timers), the sound (the three patches), city search with suggestions, weather and the plane counter
 - `cities.js` — the cities the list of unusual weather is picked from
 - `server.js` — local server, proxy for the plane API, the climate-normal calculations, the distance to the coast
-- `261104/` — the three RNBO patches (MIDIControl, AirSynth, "various") and the two recordings "various" plays
+- `261110/` — the three RNBO patches (MIDIControl, AirSynth, "various") and the two recordings "various" plays

@@ -234,14 +234,15 @@ h1 {
   margin: 32px 0 12px;
 }
 
-/* The two pages where a city is chosen (the list of places, and the line of the listener's own city) have what there is on
-   them in the middle of the window, as the intro has the title. Under the page are the roll-out and the padding of the body
-   (--below), over it the padding of the body (--above): the page is as tall as what is left, and the top padding makes the
-   middle of its content the middle of the window. */
+/* The pages where something is chosen (the menu, the list of places, and the line of the listener's own city) have what there
+   is on them in the middle of the window, as the intro has the title. Under the page are the roll-out and the padding of the
+   body (--below), over it the padding of the body (--above): the page is as tall as what is left, and the top padding makes
+   the middle of its content the middle of the window. */
+#menu-view,
 #pick-view,
 #own-view {
   --above: 40px;
-  --below: 112px;
+  --below: calc(112px + var(--bar, 0px));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -249,6 +250,53 @@ h1 {
   min-height: calc(100vh - var(--above) - var(--below));
   padding-top: calc(var(--below) - var(--above));
   text-align: center;
+}
+
+/* The menu: the ways to go on, one under another. A note under an option is small and grey. */
+.menu-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.menu-list li + li {
+  margin-top: 28px;
+}
+
+.menu-option {
+  padding: 2px 10px;
+  font: inherit;
+  font-size: clamp(22px, 5vw, 32px);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: #000;
+  background: none;
+  border: none;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+#menu-session {
+  font-weight: 500;
+}
+
+.menu-option:hover,
+.menu-option:focus-visible {
+  color: #fff;
+  background: #000;
+  outline: none;
+}
+
+.menu-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #6e6e6e;
+}
+
+/* The line of the listener's own city has the bar under it when it is a part on its own ("menu"): the room it takes is
+   left under the page too, so that the page does not scroll and the line stays in the middle (the bar is 80px high) */
+#own-view.with-bar {
+  --bar: 80px;
 }
 
 #pick-view h1 {
@@ -569,12 +617,13 @@ input[type="range"]:focus-visible {
 /* "now" on the page of a place, the big word of the page, in small letters and in the middle: it comes and goes slowly, once
    every 10 seconds, and nothing happens when it is clicked. People who ask their system for less motion get it steady. The
    word has no tall letters, so the line is short; the padding on the right takes back the tightening after its last letter
-   and the room the letters keep at their sides, so that the ink of the word is exactly in the middle (measured). */
+   and the room the letters keep at their sides, so that the ink of the word is exactly in the middle (measured). It is thin
+   (Inter ExtraLight, 200), not bold. */
 .mark {
   margin: 0;
   padding-right: 0.1em;
   font-size: clamp(60px, 16vw, 135px);
-  font-weight: 500;
+  font-weight: 200;
   line-height: 0.8;
   letter-spacing: -0.05em;
   text-align: center;
@@ -653,8 +702,11 @@ input[type="range"]:focus-visible {
   background: #8b1a1a;
 }
 
-/* The less important part of a value: the "(usually 17°C to 18°C)" after the normal temperature */
+/* The less important part of a value: the "(usually 17°C to 18°C)" under the normal temperature, on a line of its own and
+   smaller than the number */
 .remark {
+  display: block;
+  font-size: 12px;
   color: var(--remark);
 }
 
@@ -678,11 +730,6 @@ input[type="range"]:focus-visible {
 .column dd {
   margin: 2px 0 0;
   font-variant-numeric: tabular-nums;
-}
-
-.updated {
-  margin: 12px 0 0;
-  font-size: 12px;
 }
 
 /* The roll-out at the bottom of the pages: a line that opens to say where the data comes from and how it is counted */
@@ -739,10 +786,11 @@ input[type="range"]:focus-visible {
     padding: 24px 16px 48px;
   }
 
+  #menu-view,
   #pick-view,
   #own-view {
     --above: 24px;
-    --below: 96px;
+    --below: calc(96px + var(--bar, 0px));
   }
 
   .search input {

@@ -11,20 +11,24 @@ const SUGGEST_COUNT = 5;
 
 const TITLE_WORDS = ["NOW,", "WARMING"];
 
-// The study, page by page: 1 intro (the title blinks), 2 try me (the listener learns how it works: 3 minutes), 3 pick
-// (the places with unusual weather: the listener chooses one), 4 result (the data of a place, and its sound: a minute for
-// each of four places of the list, the three after the first offered one by one), 5 own (the listener types the city where
-// they are), 4 result again (six minutes), then the cruise (the page switches between places picked at random, 20 seconds
-// each, 3 minutes in all) and 6 thanks. The pages of try me and of a place have a bar with the time that is left.
+// The study, page by page: 1 intro (the title blinks), 2 menu (the whole listening session, or one part of it on its own),
+// 3 try me (the listener learns how it works: 90 seconds), 4 pick (the places with unusual weather: the listener chooses
+// one), 5 result (the data of a place, and its sound: a minute for each of four places of the list, the three after the
+// first offered one by one), 6 own (the listener types the city where they are), 5 result again (six minutes), then the
+// cruise (the page switches between places picked at random, 20 seconds each, 3 minutes in all) and 7 thanks. The pages of
+// try me and of a place have a bar with the time that is left. A part chosen on its own from the menu (try me, the
+// listener's own city, the cruise) has no time limit, and its bar says "menu".
 // ?speed=30 makes the study 30 times faster, to try it out; ?debug adds buttons to jump from page to page and to end the
 // running timer at once.
 const STUDY = {
-  learnSeconds: 3 * 60,
+  learnSeconds: 90,
   placeSeconds: 60,
   places: 4,
   ownSeconds: 6 * 60,
   cruisePlaces: 9,
   cruisePlaceSeconds: 20,
+  cruiseMenuPlaceSeconds: 10, // the cruise chosen on its own in the menu: a new place this often
+  cruiseAhead: 3, // ... and the data of the places is asked for this many places ahead of the one on the screen
   cruisePlanesAheadSeconds: 6, // the plane count is only good for seconds, so it is asked for this long before its place comes
   fadeSeconds: 3, // how long the sound takes to fade out when the time of a place is up
 };
@@ -34,6 +38,8 @@ const introView = document.getElementById("intro-view");
 const introTitleEl = document.getElementById("intro-title");
 const startButton = document.getElementById("start-button");
 const appEl = document.getElementById("app");
+const menuView = document.getElementById("menu-view");
+const menuStatusEl = document.getElementById("menu-status");
 const tryView = document.getElementById("try-view");
 const pickView = document.getElementById("pick-view");
 const ownView = document.getElementById("own-view");
@@ -50,7 +56,7 @@ const barNextEl = document.getElementById("bar-next");
 const rolloutEl = document.getElementById("rollout");
 
 const planesCountEl = document.getElementById("planes-count");
-const planesUpdatedEl = document.getElementById("planes-updated");
+const updatedNoteEl = document.getElementById("updated-note");
 const planesNoteEl = document.getElementById("planes-note");
 const airColumnEl = document.getElementById("air-column");
 const seaColumnEl = document.getElementById("sea-column");
@@ -61,11 +67,14 @@ let suggestTimer = null;
 let suggestToken = 0;
 
 let currentView = "intro";
+// What the listener chose in the menu: the whole listening session (true), or one part of it on its own (false: try me, their
+// own city or the cruise, which have no time limit and a "menu" in the bar to go back by)
+let inSession = false;
 
-// Messages about the place being looked up: under the list of places or the line of the city, and in the bar when a place
-// is on the screen
+// Messages about the place being looked up: under the menu, under the list of places or the line of the city, and in the bar
+// when a place is on the screen
 function setStatus(message, isError = false) {
-  const element = currentView === "result" ? barTextEl : currentView === "own" ? ownStatusEl : statusEl;
+  const element = currentView === "result" ? barTextEl : currentView === "own" ? ownStatusEl : currentView === "menu" ? menuStatusEl : statusEl;
   element.textContent = message;
   element.classList.toggle("error", isError);
 }
@@ -445,14 +454,18 @@ async function loadSea(city) {
   }
 }
 
-const VIEWS = { intro: introView, try: tryView, pick: pickView, own: ownView, result: resultView, thanks: thanksView };
+const VIEWS = { intro: introView, menu: menuView, try: tryView, pick: pickView, own: ownView, result: resultView, thanks: thanksView };
 
 function showView(name) {
   const changed = name !== currentView; // a place that follows a place (the cruise) leaves the page where it is
   currentView = name;
   for (const [key, element] of Object.entries(VIEWS)) element.hidden = key !== name;
   appEl.hidden = name === "intro";
-  barEl.hidden = name !== "try" && name !== "result"; // the time that is left is shown on these two
+  // The time that is left is shown on the pages of try me and of a place; a part on its own has the way back to the menu in
+  // the bar, so the page of the listener's own city has the bar then, too
+  const ownBar = name === "own" && !inSession;
+  barEl.hidden = !(name === "try" || name === "result" || ownBar);
+  ownView.classList.toggle("with-bar", ownBar); // the page leaves room for the bar (see the stylesheet)
   // What the roll-out says about the sea and the planes of a place is only said on the page of a place
   for (const note of document.querySelectorAll(".place-note")) note.hidden = name !== "result";
   if (changed) {
@@ -515,10 +528,11 @@ function blink(element) {
   );
 }
 
+// The count is on the page; when it was counted and where from are in the roll-out ("Data +"), like the other notes
 function setPlanes(count, updated = "–", note = "") {
   const before = planesCountEl.textContent;
   planesCountEl.textContent = count;
-  planesUpdatedEl.textContent = updated;
+  updatedNoteEl.textContent = updated === "–" ? "" : `Last updated ${updated}`;
   planesNoteEl.textContent = note;
   // A new count of the same place blinks (not the first one of a place, nor a failed update)
   if (/^\d+$/.test(before) && /^\d+$/.test(String(count)) && String(count) !== before) blink(planesCountEl);
@@ -636,7 +650,7 @@ function buildTitle() {
   });
 }
 
-startButton.addEventListener("click", openTry); // the first sound is the one of try me, with the data in the listener's hands
+startButton.addEventListener("click", openMenu); // the title makes no sound; the first one comes with the part chosen in the menu
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
@@ -996,7 +1010,7 @@ const TRY_DATA = {
   windspeed: { label: "Wind speed", unit: "km/h", min: 0, max: 40, step: 1, start: 10 },
   temperature: { label: "Air temperature", unit: "°C", min: -30, max: 45, step: 0.1, start: 15 },
   humidity: { label: "Humidity", unit: "%", min: 0, max: 100, step: 1, start: 60 },
-  tempdeviation: { label: "Air temperature off normal", unit: "°C", min: 0, max: 4, step: 0.1, start: 1 },
+  tempdeviation: { label: "Air temperature off normal", unit: "°C", min: 0, max: 4, step: 0.1, start: 0 },
   airquality: { label: "Air quality (EAQI)", unit: "", min: 1, max: 5, step: 1, start: 2, steps: AIR_QUALITY_STEPS.map((step) => step.name) },
   seatempdeviation: { label: "Sea temperature off normal", unit: "°C", min: 0, max: 2, step: 0.1, start: 0.5 },
   seadistance: { label: "Distance from the sea", unit: "km", min: -Infinity, max: Infinity, slider: [0, 400], step: 1, start: INLAND.near },
@@ -1343,8 +1357,9 @@ function buildTry() {
 }
 
 // The page opens with every piece of data at its starting number, and the sound ready for them. Every instrument starts
-// off: the listener switches on the ones to hear. The bar counts the learning time down, and when it is up it says that
-// the listener can go on.
+// off: the listener switches on the ones to hear. In the listening session the bar counts the learning time down, and when
+// it is up it says that the listener can go on; chosen on its own in the menu, the page has no time limit and the bar says
+// "menu".
 function openTry() {
   for (const [name, item] of Object.entries(TRY_DATA)) {
     for (const control of dataControls.get(name) ?? []) control.show(item.start);
@@ -1353,7 +1368,12 @@ function openTry() {
   showView("try");
   setSoundData(Object.fromEntries(Object.entries(TRY_DATA).map(([name, item]) => [name, item.start])));
   fadeSound(1, 0.3);
-  startCountdown(STUDY.learnSeconds, () => setBar("You can go on", "next", leaveTry));
+  if (inSession) {
+    startCountdown(STUDY.learnSeconds, () => setBar("You can go on", "next", leaveTry));
+  } else {
+    stopCountdown();
+    setBar("", "menu", openMenu);
+  }
 }
 
 // The mixer goes back to the volume the sound was set at, with every instrument on (the places play the full mix) or off
@@ -1375,6 +1395,41 @@ function leaveTry() {
   setTimeout(() => resetStrips(true), 300); // once nothing can be heard, so that an output that was switched off does not blip back
   showView("pick");
 }
+
+// ── The menu ──────────────────────────────────────────────────────────────────
+
+// After the title the listener chooses. "START LISTENING SESSION" goes through the whole study, page after page, with the
+// time of each (see "The study"). The other three are parts of it on their own: try me, the listener's own city, and the
+// cruise (a new place every 10 seconds). A part on its own has no time limit: its bar says "menu" all the time, and "menu"
+// takes the listener back here and stops what is playing.
+function openMenu() {
+  stopStudy();
+  inSession = false;
+  menuStatusEl.textContent = "";
+  showView("menu");
+}
+
+document.getElementById("menu-session").addEventListener("click", () => {
+  inSession = true;
+  openTry();
+});
+
+document.getElementById("menu-own").addEventListener("click", () => {
+  inSession = false;
+  resetStrips(true); // the places play the full mix, whatever try me left switched off
+  openOwn();
+});
+
+document.getElementById("menu-try").addEventListener("click", () => {
+  inSession = false;
+  openTry();
+});
+
+document.getElementById("menu-cruise").addEventListener("click", () => {
+  inSession = false;
+  resetStrips(true);
+  startCruise();
+});
 
 // ── The study ─────────────────────────────────────────────────────────────────
 
@@ -1441,10 +1496,33 @@ function endListening() {
   fadeSound(0, STUDY.fadeSeconds);
 }
 
-// Opens the place and listens to it for `seconds`, then calls `onEnd`. Resolves to true when the place is on the screen.
+// Stops whatever the study is doing (the countdown, the switches of the cruise, the plane counts, the sound, the places that
+// are still being opened), so that the menu can be gone back to, or the study started again from any page. `runToken` tells
+// what was waiting for an answer in the meantime that it is no longer wanted.
+let runToken = 0;
+function stopStudy() {
+  runToken++;
+  openToken++;
+  stopCountdown();
+  clearCruiseTimers();
+  clearTimeout(planesTimer);
+  planesCity = null;
+  listening = false;
+  busy = false;
+  for (const controls of dataControls.values()) for (const control of controls) control.cancelTyped?.();
+  hideDataSound(0.2);
+}
+
+// Opens the place and listens to it for `seconds`, then calls `onEnd`. Without `seconds` (a part on its own) it goes on until
+// the listener goes back to the menu. Resolves to true when the place is on the screen.
 async function listenTo(city, seconds, onEnd) {
   if (!(await openCity(city))) return false;
   listening = true;
+  if (seconds == null) {
+    stopCountdown();
+    setBar("", "menu", openMenu);
+    return true;
+  }
   startCountdown(seconds, () => {
     endListening();
     onEnd();
@@ -1478,21 +1556,29 @@ function afterListPlace() {
 }
 
 // The listener's own city: only a line to type it in, then six minutes of it, then the offer of the cruise. The data of the
-// cruise is asked for from here on, in the background.
+// cruise is asked for from here on, in the background. On its own (from the menu) there is no time limit and no cruise
+// after it: the bar says "menu".
 function openOwn() {
   hideDataSound(0.2);
   input.value = "";
   ownStatusEl.textContent = "";
   showView("own");
-  prepareCruise().catch(() => {}); // when it fails, the cruise says so when it is asked for
+  if (inSession) {
+    prepareCruise().catch(() => {}); // when it fails, the cruise says so when it is asked for
+  } else {
+    stopCountdown();
+    setBar("", "menu", openMenu);
+  }
 }
 
 async function listenToOwn(cityOrPromise) {
   if (busy) return;
   busy = true;
+  const run = runToken;
   hideDataSound(0.2);
-  await listenTo(cityOrPromise, STUDY.ownSeconds, () => setBar("", "take me on a cruise", startCruise));
-  busy = false;
+  if (inSession) await listenTo(cityOrPromise, STUDY.ownSeconds, () => setBar("", "take me on a cruise", startCruise));
+  else await listenTo(cityOrPromise);
+  if (run === runToken) busy = false; // not when the listener has gone elsewhere meanwhile: stopStudy has reset it
 }
 
 // ── The cruise ────────────────────────────────────────────────────────────────
@@ -1500,8 +1586,12 @@ async function listenToOwn(cityOrPromise) {
 // The last three minutes of listening: STUDY.cruisePlaces places picked at random from the big cities of the server, the
 // page switching from one to the next by itself every STUDY.cruisePlaceSeconds. Nothing is to be waited for when a place
 // comes: from the page of the listener's own city on, the data of the places of the cruise is asked for in the background,
-// one place at a time (a new place makes the server count its normal temperature, which takes seconds, and the weather
-// service allows only so many calls in a minute). Only the plane count is asked for just before its place comes.
+// one place at a time (the weather service allows only so many calls in a minute). Only the plane count is asked for just
+// before its place comes.
+// Chosen on its own in the menu, the cruise goes through all the big cities in a random order, a new one every
+// STUDY.cruiseMenuPlaceSeconds, for as long as the listener stays (the whole route is a quarter of an hour): the data of
+// the places is then asked for as it goes, STUDY.cruiseAhead places ahead of the one on the screen.
+let bigCities = null; // the promise of the big cities of the server
 let cruiseReady = null; // the promise of the route being picked
 let cruiseRoute = []; // the places of the cruise, in the order they come: a few more than needed, for the ones that fail
 let cruiseTimers = []; // the switches that are still to come, and the asking for plane counts
@@ -1539,12 +1629,19 @@ async function prefetchRoute() {
   for (const city of cruiseRoute.slice(0, STUDY.cruisePlaces + 2)) await prefetchPlace(city);
 }
 
+function loadBigCities() {
+  bigCities ??= fetch("api/cities").then((response) => {
+    if (!response.ok) throw new Error("The big cities are not available.");
+    return response.json();
+  });
+  bigCities.catch(() => (bigCities = null)); // it is tried again the next time
+  return bigCities;
+}
+
 function prepareCruise() {
   cruiseReady ??= (async () => {
-    const response = await fetch("api/cities");
-    if (!response.ok) throw new Error("The big cities are not available.");
     const heardNames = new Set(heard);
-    cruiseRoute = shuffled((await response.json()).filter((city) => !heardNames.has(placeName(city))));
+    cruiseRoute = shuffled((await loadBigCities()).filter((city) => !heardNames.has(placeName(city))));
     prefetchRoute();
   })();
   cruiseReady.catch(() => (cruiseReady = null)); // it is tried again the next time
@@ -1567,34 +1664,62 @@ async function showCruisePlace(route, index) {
 async function startCruise() {
   if (busy) return;
   busy = true;
+  const run = runToken;
+  const alone = !inSession; // chosen on its own in the menu
   hideDataSound(0.2);
+
+  let route;
   try {
-    await prepareCruise();
+    if (alone) {
+      setStatus("Loading…");
+      route = shuffled(await loadBigCities());
+    } else {
+      await prepareCruise();
+      const ownName = shownCity ? placeName(shownCity) : "";
+      route = cruiseRoute.filter((city) => placeName(city) !== ownName).slice(0, STUDY.cruisePlaces);
+    }
   } catch {
-    setStatus("The cruise is not available right now.", true);
-    busy = false;
+    if (run === runToken) {
+      setStatus("The cruise is not available right now.", true);
+      busy = false;
+    }
     return;
   }
+  if (run !== runToken) return; // the listener has gone elsewhere meanwhile
 
-  const ownName = shownCity ? placeName(shownCity) : "";
-  const route = cruiseRoute.filter((city) => placeName(city) !== ownName).slice(0, STUDY.cruisePlaces);
-  const slot = STUDY.cruisePlaceSeconds;
+  const slot = alone ? STUDY.cruiseMenuPlaceSeconds : STUDY.cruisePlaceSeconds;
   prefetchPlanes(route[0]);
+  if (alone) {
+    // The first places are asked for at once, one after the other; the later ones as the cruise goes (see below)
+    (async () => {
+      for (const city of route.slice(0, STUDY.cruiseAhead + 1)) await prefetchPlace(city);
+    })().catch(() => {});
+  }
   listening = true; // before the first place opens: the sound comes in with its first plane count
-  if (!(await showCruisePlace(route, 0))) {
+  const opened = await showCruisePlace(route, 0);
+  if (run !== runToken) return;
+  if (!opened) {
     listening = false;
     setStatus("The cruise is not available right now.", true);
     busy = false;
     return;
   }
 
-  startCountdown(slot * route.length, finishCruise); // the bar counts the whole cruise down
+  if (alone) {
+    stopCountdown();
+    setBar("", "menu", openMenu); // no time is counted down: "menu" is how the cruise ends
+    cruiseTimers.push(setTimeout(finishCruise, (slot * route.length * 1000) / SPEED));
+  } else {
+    startCountdown(slot * route.length, finishCruise); // the bar counts the whole cruise down
+  }
   route.forEach((city, index) => {
     if (index === 0) return;
     const switchAt = index * slot * 1000;
     const planesAt = Math.max(0, switchAt - STUDY.cruisePlanesAheadSeconds * 1000);
     cruiseTimers.push(setTimeout(() => prefetchPlanes(city), planesAt / SPEED));
     cruiseTimers.push(setTimeout(() => showCruisePlace(route, index), switchAt / SPEED));
+    const ahead = route[index + STUDY.cruiseAhead];
+    if (alone && ahead) cruiseTimers.push(setTimeout(() => prefetchPlace(ahead).catch(() => {}), switchAt / SPEED));
   });
   busy = false;
 }
@@ -1602,7 +1727,8 @@ async function startCruise() {
 function finishCruise() {
   clearCruiseTimers();
   endListening();
-  setBar("", "next", openThanks);
+  if (inSession) setBar("", "next", openThanks);
+  else setBar("", "menu", openMenu);
 }
 
 function openThanks() {
@@ -1612,23 +1738,11 @@ function openThanks() {
 
 // ── For the researcher: ?debug ────────────────────────────────────────────────
 
-// Stops whatever the study is doing (the countdown, the switches of the cruise, the plane counts, the sound), so that it
-// can be started again from any page
-function stopStudy() {
-  stopCountdown();
-  clearCruiseTimers();
-  clearTimeout(planesTimer);
-  planesCity = null;
-  listening = false;
-  busy = false;
-  for (const controls of dataControls.values()) for (const control of controls) control.cancelTyped?.();
-  hideDataSound(0.2);
-}
-
-// Buttons to go to any page of the study at once, and to end the timer that is running (the page then goes on as if the
-// time had passed), so that the study can be gone through without waiting for it
+// Buttons to go to any page of the study at once (as the listening session, with its times), and to end the timer that is
+// running (the page then goes on as if the time had passed), so that the study can be gone through without waiting for it
 function startJumpPanel() {
   const jumps = [
+    ["menu", () => openMenu()],
     ["try me", () => openTry()],
     ["list", () => { resetStrips(true); showView("pick"); }],
     ["place", () => { resetStrips(true); if (unusualCities[0]) chooseFromList(unusualCities[0]); }],
@@ -1650,6 +1764,7 @@ function startJumpPanel() {
   for (const [label, jump] of jumps) {
     panel.append(button(label, () => {
       stopStudy();
+      inSession = true;
       jump();
     }));
   }

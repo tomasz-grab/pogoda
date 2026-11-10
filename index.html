@@ -6,7 +6,7 @@
   <title>Now, Warming</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;700&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -17,17 +17,36 @@
   </section>
 
   <main id="app" class="app" hidden>
-    <!-- Page 2: try me. The listener learns how it works: plays the data and hears what each number does. One column for
+    <!-- Page 2: the menu, after the title: the whole listening session (every page of the study one after another, with its time),
+         or one part of it on its own. A part on its own has no time limit; the bar says "menu" and brings the listener back
+         here. The buttons are set up in app.js. -->
+    <section id="menu-view" hidden>
+      <ul class="menu-list">
+        <li>
+          <button type="button" id="menu-session" class="menu-option">START LISTENING SESSION</button>
+          <p class="menu-note">This will run through everything that is there at the moment</p>
+        </li>
+        <li><button type="button" id="menu-own" class="menu-option">input your city</button></li>
+        <li><button type="button" id="menu-try" class="menu-option">try me</button></li>
+        <li>
+          <button type="button" id="menu-cruise" class="menu-option">take me on a cruise</button>
+          <p class="menu-note">Here the city changes every 10 seconds</p>
+        </li>
+      </ul>
+      <p id="menu-status" class="status" role="status"></p>
+    </section>
+
+    <!-- Page 3: try me. The listener learns how it works: plays the data and hears what each number does. One column for
          each of the four instruments, in its own colour: its switch and volume, and the data it takes, each with a field
          and a slider; a piece of data that two instruments take is one cell across both. The table is made in app.js.
-         The bar at the bottom counts the learning time down, then says that the listener can go on. -->
+         In the session the bar at the bottom counts the learning time down, then says that the listener can go on. -->
     <section id="try-view" hidden>
       <h1>Try me to learn how it works</h1>
 
       <div id="try-columns" class="columns instruments"></div>
     </section>
 
-    <!-- Page 3: the places with unusual weather right now; the listener chooses one of them and hears it for a minute.
+    <!-- Page 4: the places with unusual weather right now; the listener chooses one of them and hears it for a minute.
          Three more follow (each is offered in the bar), a minute each. The list is filled in by app.js. -->
     <section id="pick-view" hidden>
       <h1>Weather</h1>
@@ -38,7 +57,7 @@
       <p id="status" class="status" role="status"></p>
     </section>
 
-    <!-- Page 4: the listener's own city: only a line to type it in. It is heard for six minutes. -->
+    <!-- Page 5: the listener's own city: only a line to type it in. It is heard for six minutes. -->
     <section id="own-view" hidden>
       <!-- The suggestions float over what is below, so the page does not jump while typing -->
       <div class="search-box">
@@ -96,8 +115,6 @@
           </dl>
         </section>
       </div>
-
-      <p class="updated">Last updated <span id="planes-updated">–</span></p>
     </section>
 
     <!-- The last page, when the listening is over -->
@@ -119,9 +136,11 @@
       <div class="rollout-body">
         <p>Weather and air quality come from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, the temperature of the sea from <a href="https://www.ncei.noaa.gov/products/optimum-interpolation-sst" target="_blank" rel="noopener">NOAA OISST</a>.</p>
 
-        <!-- What the page of a place says about its planes and its sea (set in app.js, shown only on that page; empty, it
-             takes no room) -->
+        <!-- What the page of a place says about its planes and its sea, and when its data was last updated (set in app.js,
+             shown only on that page; empty, it takes no room) -->
         <p id="planes-note" class="place-note"></p>
+
+        <p id="updated-note" class="place-note"></p>
 
         <p><strong>The list of places.</strong> How far the temperature right now is outside the usual 1991–2020 range for that city's local time of day, out of about 85 big cities.</p>
 
@@ -131,7 +150,9 @@
 
         <p id="sea-note" class="place-note"></p>
 
-        <p><strong>What an anomaly is.</strong> A temperature anomaly is only how far a value is from the usual range, in degrees: inside the range it is normal, outside it is counted from the nearest edge. It does not have to exist because of the Anthropocene alone. Weather and the sea vary from day to day and from year to year without it, and this page does not say what caused an anomaly.</p>
+        <p><strong>What an anomaly is.</strong> A temperature anomaly is only how far a value is from the usual range, in degrees: inside the range it is normal, outside it is counted from the nearest edge.</p>
+
+        <p><strong>Disclaimer.</strong> An anomaly on this page is only the difference from a calculated normal. The weather anomaly and the sea anomaly shown here might not be caused by anthropogenic global warming: weather and the sea vary from day to day and from year to year without it. This is just a calculation, and the page does not say what caused an anomaly.</p>
       </div>
     </details>
   </main>

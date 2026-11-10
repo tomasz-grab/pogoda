@@ -398,6 +398,41 @@ async function getAnomalies() {
   return data;
 }
 
+// ── Keeping the normals ready ─────────────────────────────────────────────────
+
+// The slow part of the list, the normals (30 requests that weigh 90 each: about five minutes, because that is all the free
+// weather service allows in a minute), is done ahead of time, not when a visitor asks. The normals of a date serve the days
+// around it (ANCHOR_REUSE_DAYS), so the server makes sure, now and every hour, that there are normals for today and for
+// the date WARM_DAYS_AHEAD days on, and starts the work when there are none for that one: it is done days before it is
+// needed. The normals do not depend on the year, so once the dates of a year have been through, it is never done again.
+// (Hours cost nothing extra: the normals of a date are for all 24 hours at once, and the list reads the hour of each city
+// from them; what takes the time is the number of cities and years.)
+const WARM_CHECK_MS = 60 * 60 * 1000;
+const WARM_DAYS_AHEAD = 3;
+
+function keepNormalsReady() {
+  const now = new Date();
+  if (ensureCityNormals(now.getUTCMonth() + 1, now.getUTCDate()).status !== "ready") return; // today's first
+  const later = new Date(now.getTime() + WARM_DAYS_AHEAD * DAY_MS);
+  ensureCityNormals(later.getUTCMonth() + 1, later.getUTCDate());
+}
+
+// The normal of one of the big cities of the list, from the same table the list is made from: the page of such a city does
+// not wait for a count of its own (30 more requests), and shows the very numbers the list was made of. Null when the place
+// is not one of them or there are no normals for the date yet.
+function listedNormal(lat, lon, month, day, hour) {
+  const index = CITIES.findIndex((city) => Math.abs(city.latitude - lat) < 0.005 && Math.abs(city.longitude - lon) < 0.005);
+  const anchor = index < 0 ? null : findAnchor(month, day);
+  const normals = anchor?.normals[index];
+  if (!normals) return null;
+  return {
+    mean: atHour(normals.m, hour) + normals.b * anchor.offset,
+    std: atHour(normals.s, hour),
+    firstYear: NORMAL_FIRST_YEAR,
+    lastYear: NORMAL_LAST_YEAR,
+  };
+}
+
 // ── Sea temperature ───────────────────────────────────────────────────────────
 
 // Open-Meteo has the temperature of the sea right now, but only within ~25 km of the coast and with no history
@@ -664,6 +699,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { error: "Provide a valid lat, lon, month, day and hour." });
     }
     try {
+      const listed = listedNormal(lat, lon, month, day, hour);
+      if (listed) return sendJson(res, 200, listed);
       const normal = await climateNormal(lat, lon, month, day);
       return sendJson(res, 200, {
         mean: atHour(normal.mean, hour),
@@ -706,7 +743,11 @@ server.listen(PORT, () => {
   } catch (error) {
     console.error(`Could not load the coastline: ${error.message}`);
   }
-  // The list of places with unusual weather is worked out now, in the background (the first time of a day it takes a few
-  // minutes), not when the first visitor asks for it: the study sends its listeners to that list after three minutes
-  getAnomalies().catch((error) => console.error(`Could not start the unusual weather list: ${error.message}`));
+  // The list of places with unusual weather is worked out now, in the background, not when the first visitor asks for it:
+  // the study sends its listeners to that list after a minute and a half. When there are no normals for today's date yet it
+  // takes a few minutes, once; after that the normals for the days ahead are made before they are needed (see above).
+  getAnomalies()
+    .then(keepNormalsReady)
+    .catch((error) => console.error(`Could not start the unusual weather list: ${error.message}`));
+  setInterval(keepNormalsReady, WARM_CHECK_MS);
 });

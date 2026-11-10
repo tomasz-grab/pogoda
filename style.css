@@ -566,14 +566,18 @@ input[type="range"]:focus-visible {
   text-align: right;
 }
 
-/* "NOW" on the page of a place, the big word of the page, set like the title of the intro: it comes and goes slowly, once
-   every 10 seconds, and nothing happens when it is clicked. People who ask their system for less motion get it steady. */
+/* "now" on the page of a place, the big word of the page, in small letters and in the middle: it comes and goes slowly, once
+   every 10 seconds, and nothing happens when it is clicked. People who ask their system for less motion get it steady. The
+   word has no tall letters, so the line is short; the padding on the right takes back the tightening after its last letter
+   and the room the letters keep at their sides, so that the ink of the word is exactly in the middle (measured). */
 .mark {
   margin: 0;
-  font-size: clamp(64px, 17vw, 150px);
+  padding-right: 0.1em;
+  font-size: clamp(60px, 16vw, 135px);
   font-weight: 500;
-  line-height: 1;
+  line-height: 0.8;
   letter-spacing: -0.05em;
+  text-align: center;
   pointer-events: none;
   user-select: none;
   animation: breathe 10s ease-in-out infinite;
@@ -676,13 +680,6 @@ input[type="range"]:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.column-note {
-  margin: -4px 0 0;
-  padding: 0 12px 10px;
-  font-size: 12px;
-  color: var(--remark);
-}
-
 .updated {
   margin: 12px 0 0;
   font-size: 12px;
@@ -724,6 +721,11 @@ input[type="range"]:focus-visible {
 
 .rollout-body p {
   margin: 0 0 10px;
+}
+
+/* A note with nothing in it (no place on the screen yet) takes no room */
+.rollout-body p:empty {
+  display: none;
 }
 
 .rollout a {

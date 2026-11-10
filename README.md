@@ -12,7 +12,7 @@ The study, page by page:
 6. **The cruise** (3 minutes): the page itself goes through 9 places picked at random from the big cities, 20 seconds each. The data of those places is asked for in the background from the page of the listener's own city on, so that nothing has to be waited for when the page switches.
 7. **Thanks**: "Thanks a lot for listening! Now please fill out the part 2 of the forms."
 
-The pages of data have a roll-out at the bottom: where the data comes from and how each temperature anomaly (air and sea) is counted.
+The pages of data have a roll-out at the bottom ("Data +"): where the data comes from, how each temperature anomaly (air and sea) is counted, and the notes about the sea and the planes of the place on the screen.
 
 - Weather, air quality and city search: free [Open-Meteo](https://open-meteo.com/) APIs, no key needed.
 - Normal temperature: computed by the server from the Open-Meteo historical archive: the average daily low and high around today's date (±7 days) over 1991–2020, cached per place (~1 km) and day. The first lookup for a new place makes about 30 small requests; repeats are instant.

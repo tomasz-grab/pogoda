@@ -55,8 +55,8 @@
     <!-- The data of a place (one of the list, then the listener's own). The bar at the bottom counts the time of the place
          down; when it is up the sound fades out and the bar offers the next place. -->
     <section id="result-view" hidden>
-      <!-- The big word of the page: it comes and goes slowly, and cannot be clicked -->
-      <p class="mark" aria-hidden="true">NOW</p>
+      <!-- The big word of the page, in the middle: it comes and goes slowly, and cannot be clicked -->
+      <p class="mark" aria-hidden="true">now</p>
 
       <h2 id="place" class="place"></h2>
 
@@ -88,14 +88,12 @@
             <div><dt>Normal for this date</dt><dd id="sea-normal">–</dd></div>
             <div><dt>Compared to normal</dt><dd id="sea-compare">–</dd></div>
           </dl>
-          <p id="sea-note" class="column-note"></p>
         </section>
 
         <section class="column" id="planes-column" aria-label="Planes">
           <dl>
             <div><dt>Planes in the air</dt><dd id="planes-count">–</dd></div>
           </dl>
-          <p id="planes-note" class="column-note"></p>
         </section>
       </div>
 
@@ -121,11 +119,17 @@
       <div class="rollout-body">
         <p>Weather and air quality come from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, the temperature of the sea from <a href="https://www.ncei.noaa.gov/products/optimum-interpolation-sst" target="_blank" rel="noopener">NOAA OISST</a>.</p>
 
+        <!-- What the page of a place says about its planes and its sea (set in app.js, shown only on that page; empty, it
+             takes no room) -->
+        <p id="planes-note" class="place-note"></p>
+
         <p><strong>The list of places.</strong> How far the temperature right now is outside the usual 1991–2020 range for that city's local time of day, out of about 85 big cities.</p>
 
         <p><strong>Air.</strong> Normal: the average temperature at this hour of the day around this date (±7 days), 1991–2020. “Usually” is the range most years fall in; “Compared to normal” counts from the nearest edge of that range.</p>
 
         <p><strong>Sea.</strong> The same for the sea: the daily temperature at the nearest sea cell of the NOAA grid (0.25°, about a day behind), compared with the usual range for the same date over 1991–2020. “Compared to normal” counts from the nearest edge of that range too.</p>
+
+        <p id="sea-note" class="place-note"></p>
 
         <p><strong>What an anomaly is.</strong> A temperature anomaly is only how far a value is from the usual range, in degrees: inside the range it is normal, outside it is counted from the nearest edge. It does not have to exist because of the Anthropocene alone. Weather and the sea vary from day to day and from year to year without it, and this page does not say what caused an anomaly.</p>
       </div>

@@ -453,6 +453,8 @@ function showView(name) {
   for (const [key, element] of Object.entries(VIEWS)) element.hidden = key !== name;
   appEl.hidden = name === "intro";
   barEl.hidden = name !== "try" && name !== "result"; // the time that is left is shown on these two
+  // What the roll-out says about the sea and the planes of a place is only said on the page of a place
+  for (const note of document.querySelectorAll(".place-note")) note.hidden = name !== "result";
   if (changed) {
     rolloutEl.open = false;
     window.scrollTo(0, 0);

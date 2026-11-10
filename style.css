@@ -539,6 +539,25 @@ input[type="range"]:focus-visible {
   font-weight: 700;
 }
 
+/* The air quality while the wind holds it at 1 (above 30 km/h): the cell is grey and its field and slider cannot be used */
+.datum.held {
+  background: #cfcfcf;
+}
+
+.datum.held input,
+.datum.held input[type="range"] {
+  cursor: not-allowed;
+}
+
+.datum.held .datum-value,
+.datum.held .steps {
+  opacity: 0.55;
+}
+
+.datum.held .datum-range {
+  color: #000;
+}
+
 /* What an instrument says about itself, in the row of a piece of data */
 .datum-note p {
   margin: 0;
@@ -700,6 +719,12 @@ input[type="range"]:focus-visible {
   --remark: rgba(255, 255, 255, 0.72);
   color: #fff;
   background: #8b1a1a;
+}
+
+/* Grey: the air quality is held at 1 for the sound while the wind is above 30 km/h (see app.js) */
+.column[data-tone="gray"] {
+  --remark: rgba(0, 0, 0, 0.62);
+  background: #cfcfcf;
 }
 
 /* The less important part of a value: the "(usually 17°C to 18°C)" under the normal temperature, on a line of its own and

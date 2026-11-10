@@ -70,6 +70,8 @@ const STATIC_FILES = {
   "/261110/MIDIControl261110.json": ["261110/MIDIControl261110.json", "application/json"],
   "/261110/AirSynth261110.json": ["261110/AirSynth261110.json", "application/json"],
   "/261110/various261110.json": ["261110/various261110.json", "application/json"],
+  // the patch of the title page: it plays notes when a word of the title blinks or a letter of it is touched
+  "/261110/nowwarming261110.json": ["261110/nowwarming261110.json", "application/json"],
   "/261110/media/forest.mp3": ["261110/media/forest.mp3", "audio/mpeg"],
   "/261110/media/sea.mp3": ["261110/media/sea.mp3", "audio/mpeg"],
 };

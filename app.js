@@ -275,10 +275,17 @@ function airQualityTone(aqi) {
   return "red";
 }
 
-function renderAirQuality(air) {
+// The air quality on the page of a place: its box is coloured for the level (above), but grey while the wind holds the air
+// quality at 1 for the sound (see AIR_QUALITY_HOLD), with the reason under the number
+function renderAirQuality(air, wind) {
   const aqi = air?.current?.european_aqi;
-  document.getElementById("air-quality").textContent = aqi == null ? "–" : `${Math.round(aqi)} · ${aqiLevel(aqi)}`;
-  setTone(airColumnEl, aqi == null ? null : airQualityTone(aqi));
+  const held = aqi != null && wind > AIR_QUALITY_HOLD.windAbove;
+  setWithRemark(
+    document.getElementById("air-quality"),
+    aqi == null ? "–" : `${Math.round(aqi)} · ${aqiLevel(aqi)}`,
+    held ? `(held at ${AIR_QUALITY_HOLD.at}: wind > ${AIR_QUALITY_HOLD.windAbove} km/h)` : "",
+  );
+  setTone(airColumnEl, aqi == null ? null : held ? "gray" : airQualityTone(aqi));
 }
 
 function renderCity(city, weather, air) {
@@ -288,7 +295,7 @@ function renderCity(city, weather, air) {
   document.getElementById("temp").textContent = `${Math.round(current.temperature_2m)}°C`;
   document.getElementById("humidity").textContent = `${current.relative_humidity_2m}%`;
   document.getElementById("wind").textContent = `${Math.round(current.wind_speed_10m)} km/h`;
-  renderAirQuality(air);
+  renderAirQuality(air, current.wind_speed_10m);
 
   // The weather and the air of the place go into the synths (see "Sound"). Where there is no air quality, the air counts
   // as good, not as the one of the last place.
@@ -471,6 +478,7 @@ function showView(name) {
   if (changed) {
     rolloutEl.open = false;
     window.scrollTo(0, 0);
+    fadeTitle(name === "intro" ? TITLE_VOLUME : 0, 0.4); // the title page has its own sound, which goes with it
   }
   // The line of the city is ready to type in, as long as a keyboard is the way in (on a phone it would cover the page)
   if (name === "own" && matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
@@ -637,7 +645,8 @@ async function loadExtremes() {
 // ── Intro ─────────────────────────────────────────────────────────────────────
 
 // The title is two words and each of them blinks: NOW, goes out for a moment once every 1.5 seconds, WARMING once every
-// 3 (the blinks are in the stylesheet, `data-blink` tells which). The title makes no sound.
+// 3 (the blinks are in the stylesheet, `data-blink` tells which). It plays the patch of the title page (see "Sound"): each
+// time a word goes out, and each time the pointer comes onto a letter. So each word is made of letters, each one in a span.
 function buildTitle() {
   TITLE_WORDS.forEach((text, index) => {
     if (index > 0) introTitleEl.append(" ");
@@ -645,17 +654,53 @@ function buildTitle() {
     word.className = "word";
     word.dataset.blink = index === 0 ? "1.5s" : "3s";
     word.setAttribute("aria-hidden", "true");
-    word.textContent = text;
+    for (const character of text) {
+      const letter = document.createElement("span");
+      letter.className = "letter";
+      letter.textContent = character;
+      letter.addEventListener("pointerenter", () => triggerTitle(`letter ${character}`)); // a mouse, a pen, or a finger that lands on it
+      word.append(letter);
+    }
     introTitleEl.append(word);
+    watchBlinks(word, text);
   });
 }
 
-startButton.addEventListener("click", openMenu); // the title makes no sound; the first one comes with the part chosen in the menu
+// How many of the `onsets` (moments in a cycle that is `duration` long) lie after the time `from`, up to the time `to`
+const onsetsPassed = (from, to, onsets, duration) =>
+  onsets.filter((onset) => Math.floor((to - onset) / duration) > Math.floor((from - onset) / duration)).length;
+
+// Plays the title patch each time the word goes out. The moments are not written down here: they are read from the animation
+// of the word (made from the keyframes of the stylesheet: they are where the opacity is 0), and watched on the clock of that
+// animation, frame by frame, so the sound comes with the very frame in which the word goes out. Without frames (the page is
+// hidden) there are no blinks and no sound. A steady title (the system asks for less motion) has no animation. Two words that
+// go out together (at the end of every 3 seconds) are two blinks. The watch ends when the title page is left.
+function watchBlinks(word, name) {
+  const animation = word.getAnimations()[0];
+  if (!animation) return;
+  const { duration } = animation.effect.getComputedTiming();
+  const onsets = animation.effect.getKeyframes().filter((frame) => Number(frame.opacity) === 0).map((frame) => frame.offset * duration);
+  if (!onsets.length) return;
+
+  let last = animation.currentTime;
+  const watch = () => {
+    if (currentView !== "intro") return;
+    const now = animation.currentTime;
+    // a long gap (the page was hidden, or stuck) is not a run of blinks: only what lies between two frames counts
+    if (now != null && last != null && now - last < 500 && onsetsPassed(last, now, onsets, duration)) triggerTitle(`blink ${name}`);
+    last = now;
+    requestAnimationFrame(watch);
+  };
+  requestAnimationFrame(watch);
+}
+
+startButton.addEventListener("click", openMenu); // the first sound after the title is the one of the part chosen in the menu
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
-// Three RNBO patches exported from Max (the folder 261110) make the sound. The page feeds them with the data of the
-// place on the screen, in the units the page shows it in (the numbers are the inlets of the patches):
+// Four RNBO patches exported from Max (the folder 261110) make the sound: three play the data, and one the title page (see
+// TITLE_PATCH_URL). The page feeds the three with the data of the place on the screen, in the units the page shows it in
+// (the numbers are the inlets of the patches):
 //
 //   MIDIControl   in1 planes          in2 wind speed                        in3 air temperature     out1 ──▶ MIDI bytes ┐
 //   AirSynth      in1 humidity        in2 air temperature deviation         MIDI inlet (the third) ◀─────────────────────┘
@@ -669,7 +714,8 @@ startButton.addEventListener("click", openMenu); // the title makes no sound; th
 // three stereo pairs; with the pair of AirSynth that makes four, and each is a strip of a little mixer (see strips).
 // The sound is heard on the pages of data and fades away with them: the "try me" page has the data in the listener's
 // hands (all four instruments start off), and the page of a place plays the data of that place for the minutes it is
-// listened to (see "The study"). The intro is silent.
+// listened to (see "The study"). The title page plays its own patch, when a word of the title blinks and when a letter is
+// touched, and it goes with the page.
 // Opening the page with ?debug shows what goes in and out of the patches.
 const PATCH_URLS = {
   control: "261110/MIDIControl261110.json",
@@ -687,6 +733,14 @@ const AIR_QUALITY_STEPS = [
   { name: "Poor", send: 70 },
   { name: "Very poor", send: 90 },
 ];
+
+// Rythm hammers faster the more wind there is and the worse the air is. To keep it from hammering (the user's rule), while
+// the wind is above 30 km/h the air quality is held at 1 (good), whatever it is: in the sound on every page, on the try me
+// page it is a slider that is grey and cannot be moved above 1, and on the page of a place the box of the air quality is
+// grey. What the listener set, or what the place has, is kept, and comes back when the wind drops to 30 or less.
+const AIR_QUALITY_HOLD = { windAbove: 30, at: 1 };
+const airQualityIsHeld = () => soundData.windspeed > AIR_QUALITY_HOLD.windAbove;
+const heldAirQuality = (step) => (airQualityIsHeld() ? Math.min(step, AIR_QUALITY_HOLD.at) : step);
 
 // The lowest humidity that can be sent to AirSynth is 12 (the user's rule). The page still shows and asks for the real
 // humidity, 0 to 100 %, and sends it scaled from the floor up: 0 % goes in as 12, 100 % as 100, the rest in a straight line.
@@ -706,7 +760,7 @@ const INLETS = {
   synth: { in1: ["humidity", 0, 100, humidityForSynth], in2: ["tempdeviation", 0, 4] },
   various: {
     in1: ["tempdeviation", 0, 4], // °C outside the usual range for the hour (0 = normal)
-    in2: ["airquality", 1, 5, (step) => AIR_QUALITY_STEPS[Math.round(step) - 1].send], // the index, 0 to 100
+    in2: ["airquality", 1, 5, (step) => AIR_QUALITY_STEPS[Math.round(heldAirQuality(step)) - 1].send], // the index, 0 to 100
     in3: ["windspeed", 0, 40], // km/h
     in4: ["planes", 0, 700],
     in5: ["seatempdeviation", 0, 2], // °C outside the usual range for the date
@@ -836,12 +890,64 @@ function loadRnboScript(version) {
   });
 }
 
+// The runtime is loaded once, for whichever patch asks for it first (the title patch and the three of the data load side by side)
+let rnboScript = null;
+function loadRnbo(version) {
+  if (window.RNBO) return Promise.resolve();
+  rnboScript ??= loadRnboScript(version);
+  return rnboScript;
+}
+
+// The title page has a patch of its own, nowwarming261110: it plays notes when it is sent a message (the title does it each
+// time a word blinks and each time the pointer comes onto a letter). Measured: it has one inlet, "in1", two outputs (a
+// stereo pair), no data and no MIDI; it does not read what it is sent (a number, a list or nothing all do the same), it picks
+// the notes itself, two or three from a scale, new ones each time. Each note rings about 2.8 seconds (a flat 1.8 and a fade
+// of one); a message while it rings carries it on for 2.8 seconds from that message, and the level does not add up (the peak
+// stays at 2.0, twice the full scale of the sound card: the patch is not under control, so the page brings it down with the
+// gain below, which also fades it out when the title page is left).
+// It is loaded apart from the other three, so that one of them missing does not take the other sound down.
+const TITLE_PATCH_URL = "261110/nowwarming261110.json";
+const TITLE_VOLUME = 0.1; // the peak of 2.0 is 0.2 here, and 0.3 after the master gain
+const titleGain = audioContext.createGain();
+titleGain.gain.value = TITLE_VOLUME;
+titleGain.connect(masterGain);
+let titleDevice = null;
+const titleStats = { triggers: 0, last: "–" }; // for the ?debug panel
+
+async function setupTitleSound() {
+  try {
+    const patcher = await fetch(TITLE_PATCH_URL).then((response) => response.json());
+    await loadRnbo(patcher.desc.meta.rnboversion);
+    titleDevice = await RNBO.createDevice({ context: audioContext, patcher });
+    titleDevice.node.connect(titleGain);
+  } catch (error) {
+    console.warn("The sound of the title is unavailable:", error);
+  }
+}
+
+// `what` says what it was (for the ?debug panel). Only while the title is on the screen, and only when the browser lets the
+// sound run: before the first click or key press of the page it is suspended, and messages sent now would pile up and play
+// all at once when it starts.
+function triggerTitle(what) {
+  if (!titleDevice || audioContext.state !== "running" || currentView !== "intro") return;
+  titleDevice.scheduleEvent(new RNBO.MessageEvent(RNBO.TimeNow, "in1", [1]));
+  titleStats.triggers++;
+  titleStats.last = what;
+}
+
+// Out when the title page is left, back if it is ever shown again
+function fadeTitle(target, seconds) {
+  const now = audioContext.currentTime;
+  titleGain.gain.cancelScheduledValues(now);
+  titleGain.gain.setTargetAtTime(target, now, seconds / 3);
+}
+
 async function setupSound() {
   try {
     const patchers = await Promise.all(
       Object.values(PATCH_URLS).map((url) => fetch(url).then((response) => response.json())),
     );
-    if (!window.RNBO) await loadRnboScript(patchers[0].desc.meta.rnboversion);
+    await loadRnbo(patchers[0].desc.meta.rnboversion);
     const created = await Promise.all(patchers.map((patcher) => RNBO.createDevice({ context: audioContext, patcher })));
     Object.keys(PATCH_URLS).forEach((name, index) => (devices[name] = created[index]));
 
@@ -876,12 +982,16 @@ async function setupSound() {
   }
 }
 
-// Browsers only let the sound start after a click or a key press: the click on "start" is the first
+// Browsers only let the sound start after a click, a tap or a key press, and not after the pointer has only moved: so the
+// title, which plays when the pointer touches a letter, is silent until the first click or key press anywhere on the page
+// (in the browser of the Claude app it runs at once). Each of them tries, whenever the sound is not running: a touch only
+// counts when the finger comes up, so a try that is too early must not be the last one (nor must it be when the system
+// stops the sound later, as phones do).
+const UNLOCK_EVENTS = ["pointerdown", "pointerup", "click", "touchend", "keydown"];
 function unlockSound() {
-  audioContext.resume();
+  if (audioContext.state !== "running") audioContext.resume();
 }
-document.addEventListener("pointerdown", unlockSound, { once: true, capture: true });
-document.addEventListener("keydown", unlockSound, { once: true, capture: true });
+for (const type of UNLOCK_EVENTS) document.addEventListener(type, unlockSound, { capture: true });
 
 // The data of the place on the screen goes into the inlets (see INLETS), each one only when it changes
 function setSoundData(values) {
@@ -983,6 +1093,7 @@ function startDebugPanel() {
 
   setInterval(() => {
     const files = Object.entries(PATCH_URLS).map(([patch, url]) => `${patch.padEnd(8)} ${url.split("/").pop()}  ${devices[patch] ? "loaded" : "loading…"}`);
+    files.push(`${"title".padEnd(8)} ${TITLE_PATCH_URL.split("/").pop()}  ${titleDevice ? "loaded" : "loading…"}`);
     const inlets = Object.entries(INLETS).map(([patch, tags]) => {
       const values = Object.entries(tags).map(([tag, [name]]) => `${tag} ${name} ${sentSoundData[patch]?.[tag] ?? "–"}`);
       return `${patch.padEnd(8)} ${values.join("   ")}`;
@@ -991,6 +1102,7 @@ function startDebugPanel() {
       ...files,
       `audio    ${audioContext.state}, sound gates: AirSynth ${fadeGain.gain.value.toFixed(2)}, various ${variousGain.gain.value.toFixed(2)}`,
       ...inlets,
+      `title    ${titleStats.triggers} triggers, last: ${titleStats.last}, gain ${titleGain.gain.value.toFixed(2)}`,
       `out1     ${midiStats.bytes} bytes → ${midiStats.messages} MIDI messages, last: ${midiStats.last}`,
       `mixer    ${strips.map((strip, index) => `${INSTRUMENTS[index].name} ${strip.on ? "on" : "off"} ${strip.volume.toFixed(2)}`).join("   ")}`,
       `AirSynth output (${INSTRUMENTS.find((instrument) => instrument.audio === "synth").name})  ${meters.synth()[0]}`,
@@ -1112,6 +1224,13 @@ function setDatum(name, value, source) {
   for (const control of controls) if (control !== source) control.show(value);
   setSoundData({ [name]: value });
   if (changed && name === "planes") for (const { field } of controls) blink(field);
+  if (name === "windspeed") showAirQualityLimit(); // the wind holds the air quality, or lets it go
+}
+
+// The air quality of the try me page follows the wind (see AIR_QUALITY_HOLD)
+function showAirQualityLimit() {
+  const held = airQualityIsHeld();
+  for (const control of dataControls.get("airquality") ?? []) control.hold?.(held);
 }
 
 // A piece of data under an instrument: its name, its range, a field to type in and a slider to drag. A step slider also
@@ -1186,6 +1305,21 @@ function buildDatum(name) {
     },
     cancelTyped,
   };
+  if (name === "airquality") {
+    // While the wind holds the air quality (see AIR_QUALITY_HOLD) its cell is grey, the field and the slider cannot be used
+    // and show the step it is held at; let go, they show again what the listener had set.
+    control.hold = (held) => {
+      cancelTyped();
+      cell.classList.toggle("held", held);
+      field.disabled = held;
+      slider.disabled = held;
+      // (short enough for one line in the narrowest cell, so that the rows of the table do not move when it is shown)
+      range.textContent = held ? `Held at ${AIR_QUALITY_HOLD.at}: wind > ${AIR_QUALITY_HOLD.windAbove} km/h` : rangeText(item);
+      const number = held ? Math.min(soundData[name] ?? item.start, AIR_QUALITY_HOLD.at) : (soundData[name] ?? item.start);
+      field.value = number;
+      follow(number);
+    };
+  }
   if (!dataControls.has(name)) dataControls.set(name, []);
   dataControls.get(name).push(control);
 
@@ -1367,6 +1501,7 @@ function openTry() {
   resetStrips(false);
   showView("try");
   setSoundData(Object.fromEntries(Object.entries(TRY_DATA).map(([name, item]) => [name, item.start])));
+  showAirQualityLimit(); // the wind starts low, so the air quality is free (it may have been held when the page was left)
   fadeSound(1, 0.3);
   if (inSession) {
     startCountdown(STUDY.learnSeconds, () => setBar("You can go on", "next", leaveTry));
@@ -1777,6 +1912,7 @@ buildTry();
 buildPlaceStrips();
 loadExtremes();
 setupSound();
+setupTitleSound();
 if (new URLSearchParams(location.search).has("debug")) {
   startDebugPanel();
   startJumpPanel();

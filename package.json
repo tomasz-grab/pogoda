@@ -1,0 +1,12 @@
+{
+  "name": "pogoda",
+  "version": "1.0.0",
+  "description": "Now Warming - real-time climate/flight data sonification server",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

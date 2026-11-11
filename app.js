@@ -11,11 +11,12 @@ const SUGGEST_COUNT = 5;
 
 const TITLE_WORDS = ["NOW,", "WARMING"];
 
-// The study, page by page: 1 intro (the title: a letter goes out while the pointer is on it), 2 menu (the whole listening session, or one part of it on its own),
-// 3 try me (the listener learns how it works: 90 seconds), 4 pick (the places with unusual weather: the listener chooses
-// one), 5 result (the data of a place, and its sound: a minute for each of four places of the list, the three after the
-// first offered one by one), 6 own (the listener types the city where they are), 5 result again (six minutes), then the
-// cruise (the page switches between places picked at random, 20 seconds each, 3 minutes in all) and 7 thanks. The pages of
+// The study, page by page: 1 intro (the title: a letter goes out while the pointer is on it), 2 info (what the piece is, and
+// an arrow to go on), 3 menu (the whole listening session, or one part of it on its own),
+// 4 try me (the listener learns how it works: 90 seconds), 5 pick (the places with unusual weather: the listener chooses
+// one), 6 result (the data of a place, and its sound: a minute for each of four places of the list, the three after the
+// first offered one by one), 7 own (the listener types the city where they are), 6 result again (six minutes), then the
+// cruise (the page switches between places picked at random, 20 seconds each, 3 minutes in all) and 8 thanks. The pages of
 // try me and of a place have a bar with the time that is left. A part chosen on its own from the menu (try me, the
 // listener's own city, the cruise) has no time limit, and its bar says "menu".
 // ?speed=30 makes the study 30 times faster, to try it out; ?debug adds buttons to jump from page to page and to end the
@@ -37,6 +38,8 @@ const SPEED = Math.max(1, Number(new URLSearchParams(location.search).get("speed
 const introView = document.getElementById("intro-view");
 const introTitleEl = document.getElementById("intro-title");
 const startButton = document.getElementById("start-button");
+const infoView = document.getElementById("info-view");
+const infoNext = document.getElementById("info-next");
 const appEl = document.getElementById("app");
 const menuView = document.getElementById("menu-view");
 const menuStatusEl = document.getElementById("menu-status");
@@ -461,13 +464,13 @@ async function loadSea(city) {
   }
 }
 
-const VIEWS = { intro: introView, menu: menuView, try: tryView, pick: pickView, own: ownView, result: resultView, thanks: thanksView };
+const VIEWS = { intro: introView, info: infoView, menu: menuView, try: tryView, pick: pickView, own: ownView, result: resultView, thanks: thanksView };
 
 function showView(name) {
   const changed = name !== currentView; // a place that follows a place (the cruise) leaves the page where it is
   currentView = name;
   for (const [key, element] of Object.entries(VIEWS)) element.hidden = key !== name;
-  appEl.hidden = name === "intro";
+  appEl.hidden = name === "intro" || name === "info"; // the title and the info page stand outside the app, with no roll-out
   // The time that is left is shown on the pages of try me and of a place; a part on its own has the way back to the menu in
   // the bar, so the page of the listener's own city has the bar then, too
   const ownBar = name === "own" && !inSession;
@@ -668,7 +671,13 @@ function buildTitle() {
   });
 }
 
-startButton.addEventListener("click", openMenu); // the first sound after the title is the one of the part chosen in the menu
+// "start" leads to the info page, whose arrow leads to the menu. The first sound after the title is the one of the part
+// chosen in the menu.
+function openInfo() {
+  showView("info");
+}
+startButton.addEventListener("click", openInfo);
+infoNext.addEventListener("click", openMenu);
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
@@ -1852,6 +1861,7 @@ function openThanks() {
 // running (the page then goes on as if the time had passed), so that the study can be gone through without waiting for it
 function startJumpPanel() {
   const jumps = [
+    ["info", () => openInfo()],
     ["menu", () => openMenu()],
     ["try me", () => openTry()],
     ["list", () => { resetStrips(true); showView("pick"); }],

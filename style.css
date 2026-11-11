@@ -94,6 +94,35 @@ h1 {
   transform: translateX(4px);
 }
 
+/* The info page, after the title (it is laid out like the title page: what there is on it in the middle of the window, and
+   the arrow to go on at the bottom, on the right, where "start" is): a few lines, light and quiet, left-aligned in a column */
+.info-text {
+  max-width: 26em;
+  font-size: clamp(19px, 2.4vw, 26px);
+  font-weight: 300;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.info-text p {
+  margin: 0 0 1em;
+}
+
+.info-text p:last-child {
+  margin-bottom: 0;
+}
+
+/* (.link comes later in this file and sets the font, so this needs two classes to win.) The padding is a bigger place to
+   click; the offset takes it back, so that the arrow itself stands where "start" ends. */
+.link.info-next {
+  position: absolute;
+  right: -10px;
+  bottom: -10px;
+  padding: 10px;
+  font-size: 24px;
+  line-height: 1;
+}
+
 /* Search: the line to type in, with no lines or boxes around it */
 .search {
   display: flex;

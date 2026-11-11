@@ -872,15 +872,16 @@ function loadRnbo(version) {
   return rnboScript;
 }
 
-// The title page has a patch of its own, nowwarming261110: it plays notes when it is sent a message (the title does it each
-// time the pointer comes onto a letter). Measured: it has one inlet, "in1", two outputs (a
-// stereo pair), no data and no MIDI; it does not read what it is sent (a number, a list or nothing all do the same), it picks
-// the notes itself, two or three from a scale, new ones each time. Each note rings about 2.8 seconds (a flat 1.8 and a fade
-// of one); a message while it rings carries it on for 2.8 seconds from that message, and the level does not add up (the peak
-// stays at 2.0, twice the full scale of the sound card: the patch is not under control, so the page brings it down with the
-// gain below, which also fades it out when the title page is left).
+// The title page has a patch of its own, nowwarming261111 (the export of 11 November, in the folder 261110; the first one,
+// nowwarming261110, held its chords for 2.8 seconds): it plays a note when it is sent a message (the title does it each time
+// the pointer comes onto a letter). Measured: it has one inlet, "in1", two outputs (a stereo pair, the right one about 40 ms
+// behind the left), no data and no MIDI; it does not read what it is sent (a number, a list or nothing all do the same), it
+// picks the notes itself, two or three from a scale, new ones each time. Each note is short: about 120 ms, falling away at
+// once (a little longer on the right). Notes sent close together (30 ms apart) overlap, and the level does not add up: the
+// peak stays at 2.0, twice the full scale of the sound card (the patch is not under control), so the page brings it down with
+// the gain below, which also fades it out when the title page is left.
 // It is loaded apart from the other three, so that one of them missing does not take the other sound down.
-const TITLE_PATCH_URL = "261110/nowwarming261110.json";
+const TITLE_PATCH_URL = "261110/nowwarming261111.json";
 const TITLE_VOLUME = 0.1; // the peak of 2.0 is 0.2 here, and 0.3 after the master gain
 const titleGain = audioContext.createGain();
 titleGain.gain.value = TITLE_VOLUME;

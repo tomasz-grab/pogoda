@@ -4,7 +4,7 @@ A listening study. The listener hears the weather of a place as sound: a plane c
 
 The study, page by page:
 
-1. **Intro**: the title, which is steady, and "start". A letter goes out while the pointer is on it (it comes back when the pointer leaves), and that plays notes: the title has a patch of its own, `nowwarming261110`, which the pointer coming onto a letter triggers (it picks its notes itself, new ones each time; any message sets it off). Browsers start sound only after a click or a key press on the page, so until the first one the title is silent (in the browser of the Claude app it plays at once). The sound goes when the page is left.
+1. **Intro**: the title, which is steady, and "start". A letter goes out while the pointer is on it (it comes back when the pointer leaves), and that plays notes: the title has a patch of its own, `nowwarming261111`, which the pointer coming onto a letter triggers (it plays a short note, about 120 ms, and picks it itself, a new one each time; any message sets it off). Browsers start sound only after a click or a key press on the page, so until the first one the title is silent (in the browser of the Claude app it plays at once). The sound goes when the page is left.
 2. **Menu**: four ways to go on. **START LISTENING SESSION** runs through everything below, page after page, with the time of each. The other three are parts of it on their own, with no time limit and a "menu" in the bar to come back by: **input your city**, **try me**, and **take me on a cruise** (here the city changes every 10 seconds, through the big cities in a random order, for as long as the listener stays).
 3. **Try me** (90 seconds): the listener learns how it works. Four instruments (Air, Rythm, SeaBass, inLand), all off to begin with, each with its data to play (every piece of data starts at a middle number, "Air temperature off normal" at 0). When the time is up the page says that the listener can go on.
 4. **Weather**: the places with unusual weather right now (a list; the listener chooses one).
@@ -47,4 +47,4 @@ Copy `.env.example` to `.env` and paste your key after `FLYITALY_API_KEY=`. The 
 - `app.js` — the study (pages, timers), the sound (the three patches), city search with suggestions, weather and the plane counter
 - `cities.js` — the cities the list of unusual weather is picked from
 - `server.js` — local server, proxy for the plane API, the climate-normal calculations, the distance to the coast
-- `261110/` — the four RNBO patches (MIDIControl, AirSynth, "various", and the title patch nowwarming261110) and the two recordings "various" plays
+- `261110/` — the four RNBO patches (MIDIControl, AirSynth, "various", and the title patch nowwarming261111) and the two recordings "various" plays

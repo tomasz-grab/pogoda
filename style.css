@@ -67,55 +67,11 @@ h1 {
   white-space: nowrap;
 }
 
-/* The two words of the title blink: NOW, goes out once every 1.5 seconds, WARMING once every 3, each for a quarter of a
-   second at the end of its turn (both animations are 3 seconds long, NOW, goes out twice in it). Nothing happens when the
-   pointer is on them. People who ask their system for less motion get a steady title. */
-.word[data-blink] {
-  animation-duration: 3s;
-  animation-timing-function: step-end;
-  animation-iteration-count: infinite;
-}
-
-.word[data-blink="1.5s"] {
-  animation-name: blink-twice;
-}
-
-.word[data-blink="3s"] {
-  animation-name: blink-once;
-}
-
-@keyframes blink-once {
-  0% {
-    opacity: 1;
-  }
-
-  91.67% {
-    opacity: 0;
-  }
-}
-
-@keyframes blink-twice {
-  0% {
-    opacity: 1;
-  }
-
-  41.67% {
-    opacity: 0;
-  }
-
-  50% {
-    opacity: 1;
-  }
-
-  91.67% {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .word[data-blink] {
-    animation: none;
-  }
+/* The title is steady. A letter goes out while the pointer is on it (app.js puts the class on it) and comes back when the
+   pointer leaves, at once both ways. It stays where it is: it is only not seen (opacity, not display or visibility), so the
+   pointer is still on it, the words do not move, and nothing flickers. */
+.letter.gone {
+  opacity: 0;
 }
 
 .start {

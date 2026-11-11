@@ -11,7 +11,7 @@ const SUGGEST_COUNT = 5;
 
 const TITLE_WORDS = ["NOW,", "WARMING"];
 
-// The study, page by page: 1 intro (the title blinks), 2 menu (the whole listening session, or one part of it on its own),
+// The study, page by page: 1 intro (the title: a letter goes out while the pointer is on it), 2 menu (the whole listening session, or one part of it on its own),
 // 3 try me (the listener learns how it works: 90 seconds), 4 pick (the places with unusual weather: the listener chooses
 // one), 5 result (the data of a place, and its sound: a minute for each of four places of the list, the three after the
 // first offered one by one), 6 own (the listener types the city where they are), 5 result again (six minutes), then the
@@ -516,9 +516,9 @@ async function openCity(cityOrPromise, { quiet = false } = {}) {
 
 // ── Planes ────────────────────────────────────────────────────────────────────
 
-// A blink: the element goes out for a moment and comes back, like the sound hint of the intro. It is how a change of the
-// planes shows. The first moments are still visible, so a number that keeps changing (a slider being dragged) stays
-// readable and blinks once it settles. People who ask their system for less motion get no blink.
+// A blink: the element goes out for a moment and comes back. It is how a change of the planes shows. The first moments are
+// still visible, so a number that keeps changing (a slider being dragged) stays readable and blinks once it settles. People
+// who ask their system for less motion get no blink.
 const blinks = new WeakMap();
 function blink(element) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -644,54 +644,28 @@ async function loadExtremes() {
 
 // ── Intro ─────────────────────────────────────────────────────────────────────
 
-// The title is two words and each of them blinks: NOW, goes out for a moment once every 1.5 seconds, WARMING once every
-// 3 (the blinks are in the stylesheet, `data-blink` tells which). It plays the patch of the title page (see "Sound"): each
-// time a word goes out, and each time the pointer comes onto a letter. So each word is made of letters, each one in a span.
+// The title is steady, two words made of letters, each letter in a span of its own. While the pointer is on a letter the letter
+// is gone (it comes back when the pointer leaves), and that plays the patch of the title page (see "Sound"): a new sound each
+// time. A mouse, a pen or a finger that lands on it all do it; a finger that is lifted has left, so the letter comes back.
 function buildTitle() {
   TITLE_WORDS.forEach((text, index) => {
     if (index > 0) introTitleEl.append(" ");
     const word = document.createElement("span");
     word.className = "word";
-    word.dataset.blink = index === 0 ? "1.5s" : "3s";
     word.setAttribute("aria-hidden", "true");
     for (const character of text) {
       const letter = document.createElement("span");
       letter.className = "letter";
       letter.textContent = character;
-      letter.addEventListener("pointerenter", () => triggerTitle(`letter ${character}`)); // a mouse, a pen, or a finger that lands on it
+      letter.addEventListener("pointerenter", () => {
+        letter.classList.add("gone");
+        triggerTitle(`letter ${character}`);
+      });
+      for (const type of ["pointerleave", "pointercancel"]) letter.addEventListener(type, () => letter.classList.remove("gone"));
       word.append(letter);
     }
     introTitleEl.append(word);
-    watchBlinks(word, text);
   });
-}
-
-// How many of the `onsets` (moments in a cycle that is `duration` long) lie after the time `from`, up to the time `to`
-const onsetsPassed = (from, to, onsets, duration) =>
-  onsets.filter((onset) => Math.floor((to - onset) / duration) > Math.floor((from - onset) / duration)).length;
-
-// Plays the title patch each time the word goes out. The moments are not written down here: they are read from the animation
-// of the word (made from the keyframes of the stylesheet: they are where the opacity is 0), and watched on the clock of that
-// animation, frame by frame, so the sound comes with the very frame in which the word goes out. Without frames (the page is
-// hidden) there are no blinks and no sound. A steady title (the system asks for less motion) has no animation. Two words that
-// go out together (at the end of every 3 seconds) are two blinks. The watch ends when the title page is left.
-function watchBlinks(word, name) {
-  const animation = word.getAnimations()[0];
-  if (!animation) return;
-  const { duration } = animation.effect.getComputedTiming();
-  const onsets = animation.effect.getKeyframes().filter((frame) => Number(frame.opacity) === 0).map((frame) => frame.offset * duration);
-  if (!onsets.length) return;
-
-  let last = animation.currentTime;
-  const watch = () => {
-    if (currentView !== "intro") return;
-    const now = animation.currentTime;
-    // a long gap (the page was hidden, or stuck) is not a run of blinks: only what lies between two frames counts
-    if (now != null && last != null && now - last < 500 && onsetsPassed(last, now, onsets, duration)) triggerTitle(`blink ${name}`);
-    last = now;
-    requestAnimationFrame(watch);
-  };
-  requestAnimationFrame(watch);
 }
 
 startButton.addEventListener("click", openMenu); // the first sound after the title is the one of the part chosen in the menu
@@ -714,8 +688,8 @@ startButton.addEventListener("click", openMenu); // the first sound after the ti
 // three stereo pairs; with the pair of AirSynth that makes four, and each is a strip of a little mixer (see strips).
 // The sound is heard on the pages of data and fades away with them: the "try me" page has the data in the listener's
 // hands (all four instruments start off), and the page of a place plays the data of that place for the minutes it is
-// listened to (see "The study"). The title page plays its own patch, when a word of the title blinks and when a letter is
-// touched, and it goes with the page.
+// listened to (see "The study"). The title page plays its own patch, each time the pointer comes onto a letter of the title,
+// and it goes with the page.
 // Opening the page with ?debug shows what goes in and out of the patches.
 const PATCH_URLS = {
   control: "261110/MIDIControl261110.json",
@@ -899,7 +873,7 @@ function loadRnbo(version) {
 }
 
 // The title page has a patch of its own, nowwarming261110: it plays notes when it is sent a message (the title does it each
-// time a word blinks and each time the pointer comes onto a letter). Measured: it has one inlet, "in1", two outputs (a
+// time the pointer comes onto a letter). Measured: it has one inlet, "in1", two outputs (a
 // stereo pair), no data and no MIDI; it does not read what it is sent (a number, a list or nothing all do the same), it picks
 // the notes itself, two or three from a scale, new ones each time. Each note rings about 2.8 seconds (a flat 1.8 and a fade
 // of one); a message while it rings carries it on for 2.8 seconds from that message, and the level does not add up (the peak

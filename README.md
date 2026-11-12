@@ -1,6 +1,6 @@
 # Now, Warming
 
-A listening study. The listener hears the weather of a place as sound: a plane count, wind, temperature, humidity, air quality, the sea. The sound is made by four RNBO patches exported from Max (`261110/`); the page feeds them with the data of the place on the screen.
+A listening study. The listener hears the weather of a place as sound: a plane count, wind, temperature, humidity, air quality, the sea. The sound is made by four RNBO patches exported from Max (`261110/` and `261112/`); the page feeds them with the data of the place on the screen.
 
 The study, page by page:
 
@@ -48,4 +48,5 @@ Copy `.env.example` to `.env` and paste your key after `FLYITALY_API_KEY=`. The 
 - `app.js` — the study (pages, timers), the sound (the three patches), city search with suggestions, weather and the plane counter
 - `cities.js` — the cities the list of unusual weather is picked from
 - `server.js` — local server, proxy for the plane API, the climate-normal calculations, the distance to the coast
-- `261110/` — the four RNBO patches (MIDIControl, AirSynth, "various", and the title patch nowwarming261111) and the two recordings "various" plays
+- `261110/` — the RNBO patches AirSynth, "various" and the title patch nowwarming261111, and the two recordings "various" plays
+- `261112/` — the RNBO patch MIDIControl (plane count, wind and air temperature in, MIDI notes out)

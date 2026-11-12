@@ -681,7 +681,7 @@ infoNext.addEventListener("click", openMenu);
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
-// Four RNBO patches exported from Max (the folder 261110) make the sound: three play the data, and one the title page (see
+// Four RNBO patches exported from Max (MIDIControl in the folder 261112, the others in 261110) make the sound: three play the data, and one the title page (see
 // TITLE_PATCH_URL). The page feeds the three with the data of the place on the screen, in the units the page shows it in
 // (the numbers are the inlets of the patches):
 //
@@ -701,7 +701,7 @@ infoNext.addEventListener("click", openMenu);
 // and it goes with the page.
 // Opening the page with ?debug shows what goes in and out of the patches.
 const PATCH_URLS = {
-  control: "261110/MIDIControl261110.json",
+  control: "261112/MIDIControl261112.json",
   synth: "261110/AirSynth261110.json",
   various: "261110/various261110.json",
 };
@@ -738,6 +738,10 @@ const humidityForSynth = (humidity) => HUMIDITY_FLOOR + (humidity * (100 - HUMID
 // from 860 ms at 0 km/h to 93 ms at 40) and reach zero between 42 and 44 km/h, from where it sends thousands of MIDI
 // messages a second and the page cannot keep up. So the wind is held at 40. Planes: from 1000 on MIDIControl has no
 // third digit left and plays only its low note.
+// Air temperature: MIDIControl (261112) sorts -6.65 to 26.65 °C into four registers 8.3 °C wide (anything colder plays the
+// lowest one), and the digits of the plane count pick the notes in them. Anything warmer than 26.65 °C is not taken in at
+// all: the register of the last temperature it did take goes on (the lowest one if there was none). The page sends the
+// temperature as it is; holding it at 26.6 here would make the warm places play the highest register.
 const INLETS = {
   control: { in1: ["planes", 0, 999], in2: ["windspeed", 0, 40], in3: ["temperature"] },
   synth: { in1: ["humidity", 0, 100, humidityForSynth], in2: ["tempdeviation", 0, 4] },

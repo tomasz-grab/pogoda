@@ -67,7 +67,7 @@ const STATIC_FILES = {
   "/app.js": ["app.js", "text/javascript"],
   // the three RNBO patches that make the sound: MIDIControl (the data in, MIDI out), AirSynth (MIDI and data in, sound out)
   // and the "various" synth (data in, sound out), which plays the two recordings below
-  "/261110/MIDIControl261110.json": ["261110/MIDIControl261110.json", "application/json"],
+  "/261112/MIDIControl261112.json": ["261112/MIDIControl261112.json", "application/json"],
   "/261110/AirSynth261110.json": ["261110/AirSynth261110.json", "application/json"],
   "/261110/various261110.json": ["261110/various261110.json", "application/json"],
   // the patch of the title page: it plays notes when a letter of the title is touched

@@ -12,13 +12,14 @@ const SUGGEST_COUNT = 5;
 const TITLE_WORDS = ["NOW,", "WARMING"];
 
 // The study, page by page: 1 intro (the title: a letter goes out while the pointer is on it), 2 info (what the piece is, and
-// an arrow to go on), 3 menu (the whole listening session, or one part of it on its own),
-// 4 try me (the listener learns how it works: 90 seconds), 5 pick (the places with unusual weather: the listener chooses
-// one), 6 result (the data of a place, and its sound: a minute for each of four places of the list, the three after the
-// first offered one by one), 7 own (the listener types the city where they are), 6 result again (six minutes), then the
-// cruise (the page switches between places picked at random, 20 seconds each, 3 minutes in all) and 8 thanks. The pages of
-// try me and of a place have a bar with the time that is left. A part chosen on its own from the menu (try me, the
-// listener's own city, the cruise) has no time limit, and its bar says "menu".
+// an arrow to go on), 3 menu (the whole listening session, or one part of it on its own), 4 form (part 1 of the forms, the
+// first page of the listening session), 5 try me (the listener learns how it works: 90 seconds), 6 pick (the places with
+// unusual weather: the listener chooses one), 7 result (the data of a place, and its sound: a minute for each of four places
+// of the list, the three after the first offered one by one), 8 own (the listener types the city where they are), 7 result
+// again (six minutes), then the cruise (the page switches between places picked at random, 20 seconds each, 3 minutes in
+// all; a second counter says when the place changes) and 9 thanks (with part 2 of the forms). The pages of the form, of try
+// me and of a place have a bar with the time that is left. A part chosen on its own from the menu (try me, the listener's
+// own city, the cruise) has no time limit, and its bar says "menu".
 // ?speed=30 makes the study 30 times faster, to try it out; ?debug adds buttons to jump from page to page and to end the
 // running timer at once.
 const STUDY = {
@@ -35,6 +36,21 @@ const STUDY = {
 };
 const SPEED = Math.max(1, Number(new URLSearchParams(location.search).get("speed")) || 1);
 
+// The forms of the study are shown on the page, so that nobody has to be sent a link: part 1 is the first page of the listening
+// session (after "START LISTENING SESSION" in the menu), part 2 is on the last page. `embed` is the address of the form made
+// for a frame (in English, whatever the language of the browser), `link` the short one, which opens it in a tab of its own
+// where the frame does not work.
+const FORMS = {
+  before: {
+    embed: "https://docs.google.com/forms/d/e/1FAIpQLSfTWyJfElzmwZzHYDrIyYlemQ8vxGjTFVc2Ea0XX5XKP8_kfg/viewform?embedded=true&hl=en",
+    link: "https://forms.gle/zUXriY5Dp4LQhho46",
+  },
+  after: {
+    embed: "https://docs.google.com/forms/d/e/1FAIpQLSdxpw3CMzlX2JWjFKT9fFlwSuekqLsbRV1GszVOVfP0Ne8XkQ/viewform?embedded=true&hl=en",
+    link: "https://forms.gle/WGEg89J7MwyJ2brv9",
+  },
+};
+
 const introView = document.getElementById("intro-view");
 const introTitleEl = document.getElementById("intro-title");
 const startButton = document.getElementById("start-button");
@@ -48,6 +64,11 @@ const pickView = document.getElementById("pick-view");
 const ownView = document.getElementById("own-view");
 const resultView = document.getElementById("result-view");
 const thanksView = document.getElementById("thanks-view");
+const formView = document.getElementById("form-view");
+const formFrame = document.getElementById("form-frame");
+const formLink = document.getElementById("form-link");
+const thanksFrame = document.getElementById("thanks-frame");
+const thanksLink = document.getElementById("thanks-link");
 const form = document.getElementById("search-form");
 const input = document.getElementById("city-input");
 const suggestionsEl = document.getElementById("suggestions");
@@ -56,13 +77,20 @@ const ownStatusEl = document.getElementById("own-status");
 const barEl = document.getElementById("bar");
 const barTextEl = document.getElementById("bar-text");
 const barNextEl = document.getElementById("bar-next");
+const barPlaceEl = document.getElementById("bar-place");
 const rolloutEl = document.getElementById("rollout");
 
 const planesCountEl = document.getElementById("planes-count");
 const updatedNoteEl = document.getElementById("updated-note");
 const planesNoteEl = document.getElementById("planes-note");
-const airColumnEl = document.getElementById("air-column");
-const seaColumnEl = document.getElementById("sea-column");
+const placeEl = document.getElementById("place");
+// The cells of the page of a place whose figure has a tone (see "setTone")
+const cellOf = (id) => document.getElementById(id).closest(".datum");
+const tempCellEl = cellOf("temp");
+const tempCompareCellEl = cellOf("normal-compare");
+const airQualityCellEl = cellOf("air-quality");
+const seaTempCellEl = cellOf("sea-temp");
+const seaCompareCellEl = cellOf("sea-compare");
 
 let planesCity = null;
 let planesTimer = null;
@@ -253,12 +281,21 @@ function airQualityStep(aqi) {
   return Math.min(5, Math.max(1, Math.ceil(aqi / 20)));
 }
 
-// A box that shows something is coloured for it: green, yellow, amber or red (the colours are in the stylesheet, with the
-// tone as the name). No tone leaves the box white.
-function setTone(column, tone) {
-  if (tone) column.dataset.tone = tone;
-  else delete column.dataset.tone;
+// A figure that is not as it should be has a colour of its own (the user: the font changes colour when the temperature is not
+// as it should be, or the air quality is not; on the page of a place and on the try me page alike). The colours are in the
+// stylesheet, with the tone as the name, and `cell` is the cell of the figure. No tone leaves it black.
+function setTone(cell, tone) {
+  if (tone) cell.dataset.tone = tone;
+  else delete cell.dataset.tone;
 }
+
+// How far a temperature is from normal, in degrees counted from the edge of the usual range (0 inside it): green when it is
+// normal, yellow up to DEVIATION_LIMIT degrees off, burgundy when it is further off (the user: normal green, 0 to 3 yellow,
+// above three burgundy). The same for the air and for the sea.
+const DEVIATION_LIMIT = 3;
+const deviationTone = (degrees) => (degrees <= 0 ? "green" : degrees <= DEVIATION_LIMIT ? "yellow" : "burgundy");
+// The air quality, from its step (1 good to 5 very poor): good is green, fair yellow, moderate orange, poor and very poor burgundy
+const airQualityStepTone = (step) => (step <= 1 ? "green" : step === 2 ? "yellow" : step === 3 ? "amber" : "burgundy");
 
 // A value and, after it, a remark in grey ("18°C" and "(usually 17°C to 18°C)"), so that the number is what stands out
 function setWithRemark(element, value, remark = "") {
@@ -270,15 +307,7 @@ function setWithRemark(element, value, remark = "") {
   element.append(" ", grey);
 }
 
-// The air quality box: good is green, fair yellow, moderate amber, and poor, very poor and extremely poor are red
-function airQualityTone(aqi) {
-  if (aqi <= 20) return "green";
-  if (aqi <= 40) return "yellow";
-  if (aqi <= 60) return "amber";
-  return "red";
-}
-
-// The air quality on the page of a place: its box is coloured for the level (above), but grey while the wind holds the air
+// The air quality on the page of a place: its figure is coloured for the level (above), but grey while the wind holds the air
 // quality at 1 for the sound (see AIR_QUALITY_HOLD), with the reason under the number
 function renderAirQuality(air, wind) {
   const aqi = air?.current?.european_aqi;
@@ -288,11 +317,13 @@ function renderAirQuality(air, wind) {
     aqi == null ? "–" : `${Math.round(aqi)} · ${aqiLevel(aqi)}`,
     held ? `(held at ${AIR_QUALITY_HOLD.at}: wind > ${AIR_QUALITY_HOLD.windAbove} km/h)` : "",
   );
-  setTone(airColumnEl, aqi == null ? null : held ? "gray" : airQualityTone(aqi));
+  setTone(airQualityCellEl, aqi == null ? null : held ? "gray" : airQualityStepTone(airQualityStep(aqi)));
 }
 
 function renderCity(city, weather, air) {
   const current = weather.current;
+  setTone(tempCellEl, null); // the tone of the temperature comes with the normal (see loadNormal)
+  setTone(tempCompareCellEl, null);
 
   document.getElementById("place").textContent = [city.name, city.country].filter(Boolean).join(", ");
   document.getElementById("temp").textContent = `${Math.round(current.temperature_2m)}°C`;
@@ -350,6 +381,9 @@ async function loadNormal(city, weather) {
     else if (temp < low) compare = `${low - temp}°C colder than normal`;
 
     setNormal(`${Math.round(normal.mean)}°C`, compare, `(usually ${low}°C to ${high}°C)`);
+    const off = Math.max(temp - high, low - temp, 0); // as the page counts it, in whole degrees
+    setTone(tempCellEl, deviationTone(off));
+    setTone(tempCompareCellEl, deviationTone(off));
   } catch {
     if (city === normalCity) setNormal("unavailable");
   }
@@ -373,11 +407,6 @@ function setSeaTemperature(temperature = "–", normal = "–", compare = "–",
 }
 
 const tenth = (value) => Math.round(value * 10) / 10;
-
-// The sea box: amber while the water is warmer than the usual range, as the page counts it ("Compared to normal"), by up to
-// SEA_WARM_LIMIT degrees, red when it is warmer by more. Not warmer, no colour.
-const SEA_WARM_LIMIT = 3;
-const seaTone = (warmer) => (warmer > SEA_WARM_LIMIT ? "red" : warmer > 0 ? "amber" : null);
 
 // The distance shown, and the one the synths get. Tenths of a kilometre while it is short.
 function showSeaDistance(km) {
@@ -409,7 +438,8 @@ async function loadSea(city) {
   seaCity = city;
   seaDistanceEl.textContent = "looking for the sea…";
   setSeaTemperature();
-  setTone(seaColumnEl, null);
+  setTone(seaTempCellEl, null); // the tone of the sea comes with its normal
+  setTone(seaCompareCellEl, null);
   setSoundData({ seadistance: 100, seatempdeviation: 0 }); // until the coast is found the place counts as far from it
   const coast = loadCoastDistance(city);
   let haveTemperature = false;
@@ -443,14 +473,16 @@ async function loadSea(city) {
 
     const low = tenth(normal.mean - normal.std);
     const high = tenth(normal.mean + normal.std);
-    setSoundData({ seatempdeviation: tenth(Math.max(temperature - high, low - temperature, 0)) }); // 0 inside the range
+    const off = tenth(Math.max(temperature - high, low - temperature, 0)); // 0 inside the range
+    setSoundData({ seatempdeviation: off });
     let compare = "normal for this date";
     if (temperature > high) compare = `${tenth(temperature - high).toFixed(1)}°C warmer than normal`;
     else if (temperature < low) compare = `${tenth(low - temperature).toFixed(1)}°C colder than normal`;
 
     setWithRemark(seaNormalEl, `${tenth(normal.mean).toFixed(1)}°C`, `(usually ${low.toFixed(1)}°C to ${high.toFixed(1)}°C)`);
     seaCompareEl.textContent = compare;
-    setTone(seaColumnEl, seaTone(tenth(temperature - high)));
+    setTone(seaTempCellEl, deviationTone(off));
+    setTone(seaCompareCellEl, deviationTone(off));
   } catch {
     const haveCoast = (await coast) !== null;
     if (city !== seaCity) return;
@@ -464,17 +496,17 @@ async function loadSea(city) {
   }
 }
 
-const VIEWS = { intro: introView, info: infoView, menu: menuView, try: tryView, pick: pickView, own: ownView, result: resultView, thanks: thanksView };
+const VIEWS = { intro: introView, info: infoView, menu: menuView, form: formView, try: tryView, pick: pickView, own: ownView, result: resultView, thanks: thanksView };
 
 function showView(name) {
   const changed = name !== currentView; // a place that follows a place (the cruise) leaves the page where it is
   currentView = name;
   for (const [key, element] of Object.entries(VIEWS)) element.hidden = key !== name;
   appEl.hidden = name === "intro" || name === "info"; // the title and the info page stand outside the app, with no roll-out
-  // The time that is left is shown on the pages of try me and of a place; a part on its own has the way back to the menu in
-  // the bar, so the page of the listener's own city has the bar then, too
+  // The time that is left is shown on the pages of try me and of a place, and the way on on the page of the form; a part on its
+  // own has the way back to the menu in the bar, so the page of the listener's own city has the bar then, too
   const ownBar = name === "own" && !inSession;
-  barEl.hidden = !(name === "try" || name === "result" || ownBar);
+  barEl.hidden = !(name === "try" || name === "result" || name === "form" || ownBar);
   ownView.classList.toggle("with-bar", ownBar); // the page leaves room for the bar (see the stylesheet)
   // What the roll-out says about the sea and the planes of a place is only said on the page of a place
   for (const note of document.querySelectorAll(".place-note")) note.hidden = name !== "result";
@@ -493,8 +525,9 @@ let openToken = 0; // the place opened last wins: a slower earlier one is droppe
 let shownCity = null; // the place on the screen
 
 // Accepts a city or a promise of one. Resolves to true when the page of the place is on the screen. A quiet opening says
-// nothing in the bar while it waits or when it fails (the cruise has the bar to itself).
-async function openCity(cityOrPromise, { quiet = false } = {}) {
+// nothing in the bar while it waits or when it fails (the cruise has the bar to itself). `nameColor` is the colour of the name
+// of the place, which the cruise changes with every place, and then the name blinks once; the other pages keep it black.
+async function openCity(cityOrPromise, { quiet = false, nameColor = null } = {}) {
   const token = ++openToken;
   if (!quiet) setStatus("Loading…");
   try {
@@ -503,12 +536,14 @@ async function openCity(cityOrPromise, { quiet = false } = {}) {
     const [weather, air] = await Promise.all([fetchWeather(city), fetchAirQuality(city)]);
     if (token !== openToken) return false;
     renderCity(city, weather, air);
+    placeEl.style.color = nameColor ?? "";
     loadNormal(city, weather);
     loadSea(city);
     watchPlanes(city);
     if (!quiet) setStatus("");
     showView("result");
     shownCity = city;
+    if (nameColor) blink(placeEl);
     return true;
   } catch (error) {
     if (token !== openToken) return false;
@@ -701,7 +736,7 @@ infoNext.addEventListener("click", openMenu);
 // and it goes with the page.
 // Opening the page with ?debug shows what goes in and out of the patches.
 const PATCH_URLS = {
-  control: "261112/MIDIControl261112.json",
+  control: "261112/MIDIControl261112_2.json",
   synth: "261110/AirSynth261110.json",
   various: "261110/various261110.json",
 };
@@ -738,10 +773,10 @@ const humidityForSynth = (humidity) => HUMIDITY_FLOOR + (humidity * (100 - HUMID
 // from 860 ms at 0 km/h to 93 ms at 40) and reach zero between 42 and 44 km/h, from where it sends thousands of MIDI
 // messages a second and the page cannot keep up. So the wind is held at 40. Planes: from 1000 on MIDIControl has no
 // third digit left and plays only its low note.
-// Air temperature: MIDIControl (261112) sorts -6.65 to 26.65 °C into four registers 8.3 °C wide (anything colder plays the
-// lowest one), and the digits of the plane count pick the notes in them. Anything warmer than 26.65 °C is not taken in at
-// all: the register of the last temperature it did take goes on (the lowest one if there was none). The page sends the
-// temperature as it is; holding it at 26.6 here would make the warm places play the highest register.
+// Air temperature: MIDIControl (261112_2) sorts -6.65 to 35 °C into five registers 8.3 °C wide (anything colder plays the
+// lowest one; the highest reaches note 103), and the digits of the plane count pick the notes in them. Anything warmer than
+// 35 °C is not taken in at all: the register of the last temperature it did take goes on (the lowest one if there was none).
+// The page sends the temperature as it is; holding it at 34.9 here would make the hottest places play the highest register.
 const INLETS = {
   control: { in1: ["planes", 0, 999], in2: ["windspeed", 0, 40], in3: ["temperature"] },
   synth: { in1: ["humidity", 0, 100, humidityForSynth], in2: ["tempdeviation", 0, 4] },
@@ -1134,21 +1169,19 @@ const rangeText = ({ min, max, unit, steps }) => {
   return unit ? `${unit}, any number` : "any number";
 };
 
-// Shows the state of a strip in every switch and slider of it: the label of the switch ("on" or "off" on the try me page;
-// on the page of a place the switch carries the name of the instrument, and its state is the colour) and the position of
-// the slider
+// Shows the state of a strip in every switch and slider of it (on the try me page and on the page of a place): the label of
+// the switch ("on" or "off") and the position of the slider
 function showStrip(index) {
   const { on, volume } = strips[index];
-  for (const { toggle, slider, named } of stripControls[index]) {
-    toggle.textContent = named ? INSTRUMENTS[index].name : on ? "on" : "off";
+  for (const { toggle, slider } of stripControls[index]) {
+    toggle.textContent = on ? "on" : "off";
     toggle.setAttribute("aria-pressed", String(on));
     slider.value = volume;
   }
 }
 
-// The switch and the volume of an instrument: the listener can turn it off, or down. `named`: the switch has the name of
-// the instrument on it.
-function buildStripControls(index, named) {
+// The switch and the volume of an instrument: the listener can turn it off, or down.
+function buildStripControls(index) {
   const strip = strips[index];
 
   const toggle = document.createElement("button");
@@ -1170,38 +1203,52 @@ function buildStripControls(index, named) {
     updateStrip(strip);
   });
 
-  stripControls[index].push({ toggle, slider, named });
+  stripControls[index].push({ toggle, slider });
   showStrip(index);
   return { toggle, slider };
 }
 
-// The page of a place: on top of each column, the buttons of the instruments that play its data (the same ones as on the
-// try me page: a button with the name of the instrument, black while it plays, and a line under it to turn it down). The
-// weather is Air's, the air quality Rythm's, the sea is SeaBass's and inLand's, and the planes are Air's again; an
-// instrument in two columns is one, and its two buttons move together. What is switched off or down stays so from place to
-// place.
-const COLUMN_INSTRUMENTS = {
-  "weather-column": ["Air"],
-  "air-column": ["Rythm"],
-  "sea-column": ["SeaBass", "inLand"],
-  "planes-column": ["Air"],
-};
+// The page of a place is the table of the try me page, with the data of the place under the instruments: the same colours,
+// and the same heading and mixer for each instrument (its number and name, its switch and volume). The cells of the data are in
+// index.html, filled in as the data comes; this makes the rest: the colours behind the columns, and the headings and mixers.
+// The weather is Air's, the planes are Air's too (Air is one column with two under it: the weather on the left, the planes
+// on the right), the air quality is Rythm's, the sea is SeaBass's and inLand's (the distance is both of theirs, the rest
+// SeaBass's). An instrument is one, whatever the page: its switch and volume move together on every page. What is switched
+// off or down stays so from place to place.
+const PLACE_AREAS = ["air", "rythm", "seabass", "inland"]; // the instruments, in the order of INSTRUMENTS
 
-function buildPlaceStrips() {
-  for (const [id, names] of Object.entries(COLUMN_INSTRUMENTS)) {
-    const holder = document.createElement("div");
-    holder.className = "strips";
-    holder.setAttribute("role", "group");
-    holder.setAttribute("aria-label", "Instruments of this column");
-    for (const name of names) {
-      const { toggle, slider } = buildStripControls(INSTRUMENTS.findIndex((instrument) => instrument.name === name), true);
-      const unit = document.createElement("div");
-      unit.className = "strip";
-      unit.append(toggle, slider);
-      holder.append(unit);
-    }
-    document.getElementById(id).prepend(holder);
+function buildPlaceTable() {
+  const table = document.getElementById("place-columns");
+  const [air, rythm, seaBass, inLand] = INSTRUMENTS;
+  table.style.setProperty("--tint-air", air.color);
+  table.style.setProperty("--tint-seabass", seaBass.color);
+  table.style.setProperty("--tint-inland", inLand.color);
+
+  const nodes = [];
+  // the colours behind the columns (Air has two: the weather and the planes)
+  for (const [name, instrument] of [["weather", air], ["planes", air], ["air", rythm], ["seabass", seaBass], ["inland", inLand]]) {
+    const layer = document.createElement("div");
+    layer.className = `tint tint-${name}`;
+    layer.style.setProperty("--tint", instrument.color);
+    nodes.push(layer);
   }
+  // the heading and the mixer of each instrument; Air's go across its two columns
+  INSTRUMENTS.forEach((instrument, index) => {
+    const area = PLACE_AREAS[index];
+    const { head, mix } = buildHeading(instrument, index);
+    head.classList.add("pt", `pt-head-${area}`);
+    head.style.setProperty("--area", `h-${area}`);
+    mix.classList.add("pt");
+    mix.style.setProperty("--area", `m-${area}`);
+    if (area === "air") {
+      for (const cell of [head, mix]) {
+        cell.classList.add("pt-wide");
+        cell.style.setProperty("--tint", instrument.color);
+      }
+    }
+    nodes.push(head, mix);
+  });
+  table.prepend(...nodes);
 }
 
 // Sets a piece of data: every field, slider and switch that shows it shows the new number (but the one it came from,
@@ -1213,6 +1260,25 @@ function setDatum(name, value, source) {
   setSoundData({ [name]: value });
   if (changed && name === "planes") for (const { field } of controls) blink(field);
   if (name === "windspeed") showAirQualityLimit(); // the wind holds the air quality, or lets it go
+  refreshTones();
+}
+
+// The tones of the figures of the try me page (as on the page of a place): how far off normal the air temperature and the sea
+// temperature are (green, yellow, burgundy), and how good the air is. The air temperature itself is not good or bad as a
+// number, so it takes the tone of how far off normal it is, as on the page of a place. Each piece of data here is the one
+// whose tone it takes and the way the tone is worked out from it.
+const TRY_TONES = {
+  tempdeviation: ["tempdeviation", deviationTone],
+  temperature: ["tempdeviation", deviationTone],
+  seatempdeviation: ["seatempdeviation", deviationTone],
+  airquality: ["airquality", airQualityStepTone],
+};
+
+function refreshTones() {
+  for (const [name, [source, toneOf]] of Object.entries(TRY_TONES)) {
+    const value = soundData[source];
+    for (const control of dataControls.get(name) ?? []) control.setTone?.(value === undefined ? null : toneOf(value));
+  }
 }
 
 // The air quality of the try me page follows the wind (see AIR_QUALITY_HOLD)
@@ -1292,6 +1358,7 @@ function buildDatum(name) {
       follow(number);
     },
     cancelTyped,
+    setTone: (tone) => setTone(cell, cell.classList.contains("held") ? null : tone), // a held air quality has none
   };
   if (name === "airquality") {
     // While the wind holds the air quality (see AIR_QUALITY_HOLD) its cell is grey, the field and the slider cannot be used
@@ -1299,6 +1366,7 @@ function buildDatum(name) {
     control.hold = (held) => {
       cancelTyped();
       cell.classList.toggle("held", held);
+      if (held) setTone(cell, null);
       field.disabled = held;
       slider.disabled = held;
       // (short enough for one line in the narrowest cell, so that the rows of the table do not move when it is shown)
@@ -1419,6 +1487,26 @@ function placeCell(element, first, last, row, rows) {
   element.style.setProperty("--row2", Math.floor(first / 2) * rows + row);
 }
 
+// The heading of an instrument (its number and name) and its mixer (its switch and volume), the same on the try me page and
+// on the page of a place
+function buildHeading(instrument, index) {
+  const head = document.createElement("div");
+  head.className = "instrument-head";
+  const number = document.createElement("p");
+  number.className = "instrument-number";
+  number.textContent = index + 1;
+  const name = document.createElement("p");
+  name.className = "instrument-name";
+  name.textContent = instrument.name;
+  head.append(number, name);
+
+  const { toggle, slider } = buildStripControls(index);
+  const mix = document.createElement("div");
+  mix.className = "instrument-mix";
+  mix.append(toggle, slider);
+  return { head, mix };
+}
+
 // The table: the instruments are its columns (the colour of each is a layer behind it), each with its number and name and
 // its switch and volume, and below them the rows of INSTRUMENTS. A piece of data that both instruments of a pair take, in
 // the same row, is one cell across the two, with the colours of both behind it.
@@ -1437,21 +1525,7 @@ function buildTry() {
   });
 
   INSTRUMENTS.forEach((instrument, index) => {
-    const head = document.createElement("div");
-    head.className = "instrument-head";
-    const number = document.createElement("p");
-    number.className = "instrument-number";
-    number.textContent = index + 1;
-    const name = document.createElement("p");
-    name.className = "instrument-name";
-    name.textContent = instrument.name;
-    head.append(number, name);
-
-    const { toggle, slider } = buildStripControls(index, false);
-    const mix = document.createElement("div");
-    mix.className = "instrument-mix";
-    mix.append(toggle, slider);
-
+    const { head, mix } = buildHeading(instrument, index);
     head.classList.add("try-cell");
     mix.classList.add("try-cell");
     place(head, index, index, 1);
@@ -1490,6 +1564,7 @@ function openTry() {
   showView("try");
   setSoundData(Object.fromEntries(Object.entries(TRY_DATA).map(([name, item]) => [name, item.start])));
   showAirQualityLimit(); // the wind starts low, so the air quality is free (it may have been held when the page was left)
+  refreshTones();
   fadeSound(1, 0.3);
   if (inSession) {
     startCountdown(STUDY.learnSeconds, () => setBar("You can go on", "next", leaveTry));
@@ -1534,7 +1609,7 @@ function openMenu() {
 
 document.getElementById("menu-session").addEventListener("click", () => {
   inSession = true;
-  openTry();
+  openBeforeForm();
 });
 
 document.getElementById("menu-own").addEventListener("click", () => {
@@ -1774,14 +1849,45 @@ function prepareCruise() {
 function clearCruiseTimers() {
   cruiseTimers.forEach(clearTimeout);
   cruiseTimers = [];
+  stopPlaceTimer();
 }
+
+// The name of the place changes colour with every place of the cruise (and blinks once, see openCity)
+const CRUISE_NAME_COLORS = ["#1f5fbf", "#7a3fa8", "#0e7c7b", "#c2570c", "#b0306e", "#5a6b12"];
 
 // Shows the place of the route at `index`, or the next one that loads (a place that does not is skipped)
 async function showCruisePlace(route, index) {
   for (let i = index; i < Math.min(route.length, index + 3); i++) {
-    if (await openCity(route[i], { quiet: true })) return true;
+    const nameColor = CRUISE_NAME_COLORS[i % CRUISE_NAME_COLORS.length];
+    if (await openCity(route[i], { quiet: true, nameColor })) return true;
   }
   return false;
+}
+
+// The second counter of the cruise, in the bar next to the first: how long until the place changes. The places change at
+// from + n * slot, so it counts to the next of those, and goes when there is no next place.
+let placeTimer = null;
+
+function stopPlaceTimer() {
+  clearInterval(placeTimer);
+  placeTimer = null;
+  barPlaceEl.hidden = true;
+  barPlaceEl.textContent = "";
+}
+
+function startPlaceTimer(slotSeconds, count, from) {
+  stopPlaceTimer();
+  const slotMs = (slotSeconds * 1000) / SPEED;
+  const show = () => {
+    const now = performance.now();
+    const passed = Math.floor((now - from) / slotMs);
+    if (passed >= count - 1) return stopPlaceTimer(); // the last place has no next one
+    const left = Math.max(0, Math.ceil(((from + (passed + 1) * slotMs - now) * SPEED) / 1000));
+    barPlaceEl.textContent = `next place ${formatTime(left)}`;
+    barPlaceEl.hidden = false;
+  };
+  placeTimer = setInterval(show, 250);
+  show();
 }
 
 async function startCruise() {
@@ -1835,6 +1941,7 @@ async function startCruise() {
   } else {
     startCountdown(slot * route.length, finishCruise); // the bar counts the whole cruise down
   }
+  startPlaceTimer(slot, route.length, performance.now()); // and the second counter says when the place changes
   route.forEach((city, index) => {
     if (index === 0) return;
     const switchAt = index * slot * 1000;
@@ -1854,8 +1961,23 @@ function finishCruise() {
   else setBar("", "menu", openMenu);
 }
 
+// Part 1 of the forms is the first page of the listening session, part 2 is on the last page: each is a frame with the form in
+// it (put in each time the page is opened, so that it is a new form every time) and a link to open it in a tab of its own.
+function showForm(frame, link, form) {
+  frame.src = form.embed;
+  link.href = form.link;
+}
+
+function openBeforeForm() {
+  stopCountdown();
+  showForm(formFrame, formLink, FORMS.before);
+  showView("form");
+  setBar("", "next", openTry); // on to try me, which counts the learning time down
+}
+
 function openThanks() {
   hideDataSound(0.2);
+  showForm(thanksFrame, thanksLink, FORMS.after);
   showView("thanks");
 }
 
@@ -1867,6 +1989,7 @@ function startJumpPanel() {
   const jumps = [
     ["info", () => openInfo()],
     ["menu", () => openMenu()],
+    ["form", () => openBeforeForm()],
     ["try me", () => openTry()],
     ["list", () => { resetStrips(true); showView("pick"); }],
     ["place", () => { resetStrips(true); if (unusualCities[0]) chooseFromList(unusualCities[0]); }],
@@ -1898,7 +2021,7 @@ function startJumpPanel() {
 
 buildTitle();
 buildTry();
-buildPlaceStrips();
+buildPlaceTable();
 loadExtremes();
 setupSound();
 setupTitleSound();

@@ -21,9 +21,8 @@
        bottom to go on to the menu -->
   <section id="info-view" class="intro" hidden>
     <div class="info-text">
-      <p>What you are about to hear is made from real climate data, arriving live and turned into sound as it comes in.</p>
-      <p>There is no forecast here and no record of the past. You will hear only what is happening now.</p>
-      <p>The piece begins when you press start and ends when you leave. Use headphones if you can, and listen for as long as you like.</p>
+      <p>What you are about to hear is made from real climate data. The data arrives live and is turned into sound. There are no records from the past and no forecasts of the future*. You hear only what is happening right now. The piece starts when you press start and ends when you leave. Please use headphones if you can, and listen for as long as you like.</p>
+      <p class="info-footnote">*Past data is used for one thing only: to work out the average temperature since 1991, so the piece can tell whether today’s temperature is unusual. An unusual temperature is not always caused by global warming. This is only a rough estimate. It can also come from natural events, such as El Niño, which is happening now (November 2026).</p>
     </div>
     <button type="button" id="info-next" class="link next info-next" aria-label="Continue"><span aria-hidden="true">→</span></button>
   </section>
@@ -48,7 +47,16 @@
       <p id="menu-status" class="status" role="status"></p>
     </section>
 
-    <!-- Page 4: try me. The listener learns how it works: plays the data and hears what each number does. One column for
+    <!-- Page 4: the form before the listening (part 1 of the forms): the first thing of the listening session. It is
+         shown here, so that nobody has to be sent a link; "next" goes on to try me. The form is put in by app.js when the
+         page is opened. -->
+    <section id="form-view" hidden>
+      <p class="form-title">Before you listen, please fill out the part 1 of the forms.</p>
+      <iframe id="form-frame" class="form-frame" title="Form before the listening" referrerpolicy="no-referrer"></iframe>
+      <p class="form-link"><a id="form-link" target="_blank" rel="noopener">Open the form in a new tab</a></p>
+    </section>
+
+    <!-- Page 5: try me. The listener learns how it works: plays the data and hears what each number does. One column for
          each of the four instruments, in its own colour: its switch and volume, and the data it takes, each with a field
          and a slider; a piece of data that two instruments take is one cell across both. The table is made in app.js.
          In the session the bar at the bottom counts the learning time down, then says that the listener can go on. -->
@@ -58,7 +66,7 @@
       <div id="try-columns" class="columns instruments"></div>
     </section>
 
-    <!-- Page 5: the places with unusual weather right now; the listener chooses one of them and hears it for a minute.
+    <!-- Page 6: the places with unusual weather right now; the listener chooses one of them and hears it for a minute.
          Three more follow (each is offered in the bar), a minute each. The list is filled in by app.js. -->
     <section id="pick-view" hidden>
       <h1>Weather</h1>
@@ -69,7 +77,7 @@
       <p id="status" class="status" role="status"></p>
     </section>
 
-    <!-- Page 6: the listener's own city: only a line to type it in. It is heard for six minutes. -->
+    <!-- Page 7: the listener's own city: only a line to type it in. It is heard for six minutes. -->
     <section id="own-view" hidden>
       <!-- The suggestions float over what is below, so the page does not jump while typing -->
       <div class="search-box">
@@ -91,53 +99,45 @@
 
       <h2 id="place" class="place"></h2>
 
-      <!-- On top of each column are the buttons of the instruments that play its data (made in app.js): the listener can
-           turn one off, or down -->
-      <div class="columns">
-        <section class="column" id="weather-column" aria-label="Weather">
-          <dl>
-            <div><dt>Temperature</dt><dd id="temp"></dd></div>
-            <div><dt>Normal at this hour</dt><dd id="normal-range">–</dd></div>
-            <div><dt>Compared to normal</dt><dd id="normal-compare">–</dd></div>
-            <div><dt>Humidity</dt><dd id="humidity"></dd></div>
-            <div><dt>Wind</dt><dd id="wind"></dd></div>
-          </dl>
-        </section>
+      <p class="mix-note">Use the sliders to set the volume of each instrument yourself.</p>
 
-        <!-- The box is coloured for the level of the air (see tones in style.css) -->
-        <section class="column" id="air-column" aria-label="Air quality">
-          <dl>
-            <div><dt>Air quality (EAQI)</dt><dd id="air-quality">–</dd></div>
-          </dl>
-        </section>
+      <!-- The table of a place is built like the one of try me: the instruments are its columns, each in its own colour, with
+           its number, name, switch and volume on top (made in app.js). Air is one column with two under it: the weather on
+           the left, the planes on the right. Where each cell goes is set in style.css (--area names the place of a cell). A
+           figure that is not as it should be has its own colour (see tones in style.css). -->
+      <div id="place-columns" class="columns place-table">
+        <dl class="datum pt" style="--area: a-temp"><dt>Temperature</dt><dd id="temp"></dd></dl>
+        <dl class="datum pt" style="--area: a-normal"><dt>Normal at this hour</dt><dd id="normal-range">–</dd></dl>
+        <dl class="datum pt" style="--area: a-compare"><dt>Compared to normal</dt><dd id="normal-compare">–</dd></dl>
+        <dl class="datum pt" style="--area: a-humidity"><dt>Humidity</dt><dd id="humidity"></dd></dl>
+        <dl class="datum pt" style="--area: a-wind"><dt>Wind</dt><dd id="wind"></dd></dl>
 
-        <!-- The box is amber or dark red when the sea is warmer than normal -->
-        <section class="column" id="sea-column" aria-label="Nearest sea">
-          <dl>
-            <div><dt>Nearest sea</dt><dd id="sea-distance">–</dd></div>
-            <div><dt>Sea temperature</dt><dd id="sea-temp">–</dd></div>
-            <div><dt>Normal for this date</dt><dd id="sea-normal">–</dd></div>
-            <div><dt>Compared to normal</dt><dd id="sea-compare">–</dd></div>
-          </dl>
-        </section>
+        <dl class="datum pt" style="--area: a-planes"><dt>Planes in the air</dt><dd id="planes-count">–</dd></dl>
 
-        <section class="column" id="planes-column" aria-label="Planes">
-          <dl>
-            <div><dt>Planes in the air</dt><dd id="planes-count">–</dd></div>
-          </dl>
-        </section>
+        <dl class="datum pt" style="--area: r-air"><dt>Air quality (EAQI)</dt><dd id="air-quality">–</dd></dl>
+
+        <dl class="datum pt pt-sea" style="--area: s-dist"><dt>Nearest sea</dt><dd id="sea-distance">–</dd></dl>
+        <dl class="datum pt" style="--area: s-temp"><dt>Sea temperature</dt><dd id="sea-temp">–</dd></dl>
+        <dl class="datum pt" style="--area: s-normal"><dt>Normal for this date</dt><dd id="sea-normal">–</dd></dl>
+        <dl class="datum pt" style="--area: s-compare"><dt>Compared to normal</dt><dd id="sea-compare">–</dd></dl>
       </div>
     </section>
 
-    <!-- The last page, when the listening is over -->
+    <!-- The last page, when the listening is over: the thanks, and the form of part 2 under them (put in by app.js) -->
     <section id="thanks-view" hidden>
       <p class="thanks">Thanks a lot for listening! Now please fill out the part 2 of the forms.</p>
+      <iframe id="thanks-frame" class="form-frame" title="Form after the listening" referrerpolicy="no-referrer"></iframe>
+      <p class="form-link"><a id="thanks-link" target="_blank" rel="noopener">Open the form in a new tab</a></p>
     </section>
 
-    <!-- A bar that stays at the bottom of the window (on the pages of try me and of a place): the time that is left, and
-         the arrow to go on. Both are set in app.js. -->
+    <!-- A bar that stays at the bottom of the window (on the pages of the form, of try me and of a place): the time that is
+         left, and the arrow to go on. On the cruise a second counter, next to the first, says when the place changes. All of
+         it is set in app.js. -->
     <div id="bar" class="bar" hidden>
-      <p id="bar-text" class="bar-text"></p>
+      <div class="bar-times">
+        <p id="bar-text" class="bar-text"></p>
+        <p id="bar-place" class="bar-text bar-place" hidden></p>
+      </div>
       <button type="button" id="bar-next" class="link next" hidden></button>
     </div>
 
@@ -158,7 +158,9 @@
 
         <p><strong>Air.</strong> Normal: the average temperature at this hour of the day around this date (±7 days), 1991–2020. “Usually” is the range most years fall in; “Compared to normal” counts from the nearest edge of that range.</p>
 
-        <p><strong>Air quality.</strong> The European air quality index (EAQI) from Open-Meteo, in five steps from good to very poor. While the wind is above 30 km/h its box is grey and the sound takes it as 1 (good), whatever it is, so that Rythm does not hammer.</p>
+        <p><strong>Air quality.</strong> The European air quality index (EAQI) from Open-Meteo, in five steps from good to very poor. While the wind is above 30 km/h its figure is grey and the sound takes it as 1 (good), whatever it is, so that Rythm does not hammer.</p>
+
+        <p><strong>Colours.</strong> A figure that shows how far something is from normal changes colour: green when it is normal, yellow when it is off by up to 3°C, burgundy when it is off by more. The air quality is green when it is good, yellow when fair, orange when moderate, and burgundy when poor or worse.</p>
 
         <p><strong>Sea.</strong> The same for the sea: the daily temperature at the nearest sea cell of the NOAA grid (0.25°, about a day behind), compared with the usual range for the same date over 1991–2020. “Compared to normal” counts from the nearest edge of that range too.</p>
 

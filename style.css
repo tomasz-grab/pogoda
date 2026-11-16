@@ -796,7 +796,7 @@ input[type="range"]:focus-visible {
 }
 
 /* The page of a place is the same table as try me (the same colours, headings and mixers) with the data of the place under
-   the instruments. Air is one column with two under it, the weather on the left and the planes on the right; then Rythm (the
+   the instruments. Air is one column with two under it, the weather on the left and the planes on the right; then Rhythm (the
    air quality), then SeaBass and inLand (the sea: the distance is the data of both, the rest SeaBass's). Every cell goes where
    its --area says (named in the templates here); the colours of the instruments are layers behind the columns (.tint), put by
    the numbers of their lines, and a cell that goes across two columns has the colours of both behind it (--sea-split is where
@@ -805,8 +805,8 @@ input[type="range"]:focus-visible {
   --sea-split: 60%;
   grid-template-columns: 1.5fr 1fr 1.1fr 1.2fr 0.8fr;
   grid-template-areas:
-    "h-air h-air h-rythm h-seabass h-inland"
-    "m-air m-air m-rythm m-seabass m-inland"
+    "h-air h-air h-rhythm h-seabass h-inland"
+    "m-air m-air m-rhythm m-seabass m-inland"
     "a-temp a-planes r-air s-dist s-dist"
     "a-normal . . s-temp ."
     "a-compare . . s-normal ."
@@ -948,7 +948,7 @@ input[type="range"]:focus-visible {
     grid-row: var(--row2);
   }
 
-  /* The page of a place: two columns, one instrument group under another (Air with its two columns, Rythm across both, then
+  /* The page of a place: two columns, one instrument group under another (Air with its two columns, Rhythm across both, then
      SeaBass and inLand side by side with the sea under them); a line above each group */
   .columns.place-table {
     --sea-split: 50%;
@@ -961,8 +961,8 @@ input[type="range"]:focus-visible {
       "a-compare ."
       "a-humidity ."
       "a-wind ."
-      "h-rythm h-rythm"
-      "m-rythm m-rythm"
+      "h-rhythm h-rhythm"
+      "m-rhythm m-rhythm"
       "r-air r-air"
       "h-seabass h-inland"
       "m-seabass m-inland"
@@ -997,7 +997,7 @@ input[type="range"]:focus-visible {
     grid-row: 11 / 17;
   }
 
-  .place-table .pt-head-rythm,
+  .place-table .pt-head-rhythm,
   .place-table .pt-head-seabass,
   .place-table .pt-head-inland {
     border-top: 1px solid #000;

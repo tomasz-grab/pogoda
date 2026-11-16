@@ -752,7 +752,7 @@ const AIR_QUALITY_STEPS = [
   { name: "Very poor", send: 90 },
 ];
 
-// Rythm hammers faster the more wind there is and the worse the air is. To keep it from hammering (the user's rule), while
+// Rhythm hammers faster the more wind there is and the worse the air is. To keep it from hammering (the user's rule), while
 // the wind is above 30 km/h the air quality is held at 1 (good), whatever it is: in the sound on every page, on the try me
 // page it is a slider that is grey and cannot be moved above 1, and on the page of a place the box of the air quality is
 // grey. What the listener set, or what the place has, is kept, and comes back when the wind drops to 30 or less.
@@ -810,16 +810,16 @@ const INLAND = { km: 200, near: 50, far: 300 };
 // The four instruments, in the order they stand on the "try me" page (and the strips of the mixer are numbered): the
 // audio each one is, the colour of its column and what stands under its name, row by row: the data it takes (named as in
 // INLETS), a note, the switch of inLand, or nothing (null). A piece of data that the two instruments of a pair (Air and
-// Rythm, SeaBass and inLand) both take, in the same row, is one cell across the two of them: it is responsible for both.
+// Rhythm, SeaBass and inLand) both take, in the same row, is one cell across the two of them: it is responsible for both.
 // "various" has six outputs, that is three stereo pairs, and with the pair of AirSynth that makes four. Air is AirSynth,
 // which plays what MIDIControl makes of the planes, the wind and the air temperature, so it takes those too. The others
 // are the pairs of "various", in the order of its outputs: SeaBass, the second, follows the distance from the sea (that
-// is measured); Rythm takes the wind, the air temperature deviation and the air quality (the planes go into "various"
-// all the same, from the cell of Air); inLand takes only the distance from the sea. Which pair is Rythm and which is
+// is measured); Rhythm takes the wind, the air temperature deviation and the air quality (the planes go into "various"
+// all the same, from the cell of Air); inLand takes only the distance from the sea. Which pair is Rhythm and which is
 // inLand is a guess from the names.
 const INSTRUMENTS = [
   { name: "Air", audio: "synth", color: "#cfcfcf", data: ["planes", "windspeed", "tempdeviation", "temperature", "humidity"] },
-  { name: "Rythm", audio: 0, color: "#ffffff", data: ["airquality", "windspeed", "tempdeviation"] },
+  { name: "Rhythm", audio: 0, color: "#ffffff", data: ["airquality", "windspeed", "tempdeviation"] },
   { name: "SeaBass", audio: 1, color: "#78a9e6", data: ["seatempdeviation", "seadistance"] },
   {
     name: "inLand",
@@ -1212,21 +1212,21 @@ function buildStripControls(index) {
 // and the same heading and mixer for each instrument (its number and name, its switch and volume). The cells of the data are in
 // index.html, filled in as the data comes; this makes the rest: the colours behind the columns, and the headings and mixers.
 // The weather is Air's, the planes are Air's too (Air is one column with two under it: the weather on the left, the planes
-// on the right), the air quality is Rythm's, the sea is SeaBass's and inLand's (the distance is both of theirs, the rest
+// on the right), the air quality is Rhythm's, the sea is SeaBass's and inLand's (the distance is both of theirs, the rest
 // SeaBass's). An instrument is one, whatever the page: its switch and volume move together on every page. What is switched
 // off or down stays so from place to place.
-const PLACE_AREAS = ["air", "rythm", "seabass", "inland"]; // the instruments, in the order of INSTRUMENTS
+const PLACE_AREAS = ["air", "rhythm", "seabass", "inland"]; // the instruments, in the order of INSTRUMENTS
 
 function buildPlaceTable() {
   const table = document.getElementById("place-columns");
-  const [air, rythm, seaBass, inLand] = INSTRUMENTS;
+  const [air, rhythm, seaBass, inLand] = INSTRUMENTS;
   table.style.setProperty("--tint-air", air.color);
   table.style.setProperty("--tint-seabass", seaBass.color);
   table.style.setProperty("--tint-inland", inLand.color);
 
   const nodes = [];
   // the colours behind the columns (Air has two: the weather and the planes)
-  for (const [name, instrument] of [["weather", air], ["planes", air], ["air", rythm], ["seabass", seaBass], ["inland", inLand]]) {
+  for (const [name, instrument] of [["weather", air], ["planes", air], ["air", rhythm], ["seabass", seaBass], ["inland", inLand]]) {
     const layer = document.createElement("div");
     layer.className = `tint tint-${name}`;
     layer.style.setProperty("--tint", instrument.color);

@@ -12,14 +12,13 @@ const SUGGEST_COUNT = 5;
 const TITLE_WORDS = ["NOW,", "WARMING"];
 
 // The study, page by page: 1 intro (the title: a letter goes out while the pointer is on it), 2 info (what the piece is, and
-// an arrow to go on), 3 menu (the whole listening session, or one part of it on its own), 4 form (part 1 of the forms, the
-// first page of the listening session), 5 try me (the listener learns how it works: 90 seconds), 6 pick (the places with
-// unusual weather: the listener chooses one), 7 result (the data of a place, and its sound: a minute for each of four places
-// of the list, the three after the first offered one by one), 8 own (the listener types the city where they are), 7 result
-// again (six minutes), then the cruise (the page switches between places picked at random, 20 seconds each, 3 minutes in
-// all; a second counter says when the place changes) and 9 thanks (with part 2 of the forms). The pages of the form, of try
-// me and of a place have a bar with the time that is left. A part chosen on its own from the menu (try me, the listener's
-// own city, the cruise) has no time limit, and its bar says "menu".
+// an arrow to go on), 3 menu (the whole listening session, or one part of it on its own), 4 try me (the listener learns how
+// it works: 90 seconds), 5 pick (the places with unusual weather: the listener chooses one), 6 result (the data of a place,
+// and its sound: a minute for each of four places of the list, the three after the first offered one by one), 7 own (the
+// listener types the city where they are), 6 result again (six minutes), then the cruise (the page switches between places
+// picked at random, 20 seconds each, 3 minutes in all; a second counter says when the place changes) and 8 thanks. The pages
+// of try me and of a place have a bar with the time that is left. A part chosen on its own from the menu (try me, the
+// listener's own city, the cruise) has no time limit, and its bar says "menu".
 // ?speed=30 makes the study 30 times faster, to try it out; ?debug adds buttons to jump from page to page and to end the
 // running timer at once.
 const STUDY = {
@@ -36,21 +35,6 @@ const STUDY = {
 };
 const SPEED = Math.max(1, Number(new URLSearchParams(location.search).get("speed")) || 1);
 
-// The forms of the study are shown on the page, so that nobody has to be sent a link: part 1 is the first page of the listening
-// session (after "START LISTENING SESSION" in the menu), part 2 is on the last page. `embed` is the address of the form made
-// for a frame (in English, whatever the language of the browser), `link` the short one, which opens it in a tab of its own
-// where the frame does not work.
-const FORMS = {
-  before: {
-    embed: "https://docs.google.com/forms/d/e/1FAIpQLSfTWyJfElzmwZzHYDrIyYlemQ8vxGjTFVc2Ea0XX5XKP8_kfg/viewform?embedded=true&hl=en",
-    link: "https://forms.gle/zUXriY5Dp4LQhho46",
-  },
-  after: {
-    embed: "https://docs.google.com/forms/d/e/1FAIpQLSdxpw3CMzlX2JWjFKT9fFlwSuekqLsbRV1GszVOVfP0Ne8XkQ/viewform?embedded=true&hl=en",
-    link: "https://forms.gle/WGEg89J7MwyJ2brv9",
-  },
-};
-
 const introView = document.getElementById("intro-view");
 const introTitleEl = document.getElementById("intro-title");
 const startButton = document.getElementById("start-button");
@@ -64,11 +48,6 @@ const pickView = document.getElementById("pick-view");
 const ownView = document.getElementById("own-view");
 const resultView = document.getElementById("result-view");
 const thanksView = document.getElementById("thanks-view");
-const formView = document.getElementById("form-view");
-const formFrame = document.getElementById("form-frame");
-const formLink = document.getElementById("form-link");
-const thanksFrame = document.getElementById("thanks-frame");
-const thanksLink = document.getElementById("thanks-link");
 const form = document.getElementById("search-form");
 const input = document.getElementById("city-input");
 const suggestionsEl = document.getElementById("suggestions");
@@ -496,17 +475,17 @@ async function loadSea(city) {
   }
 }
 
-const VIEWS = { intro: introView, info: infoView, menu: menuView, form: formView, try: tryView, pick: pickView, own: ownView, result: resultView, thanks: thanksView };
+const VIEWS = { intro: introView, info: infoView, menu: menuView, try: tryView, pick: pickView, own: ownView, result: resultView, thanks: thanksView };
 
 function showView(name) {
   const changed = name !== currentView; // a place that follows a place (the cruise) leaves the page where it is
   currentView = name;
   for (const [key, element] of Object.entries(VIEWS)) element.hidden = key !== name;
   appEl.hidden = name === "intro" || name === "info"; // the title and the info page stand outside the app, with no roll-out
-  // The time that is left is shown on the pages of try me and of a place, and the way on on the page of the form; a part on its
-  // own has the way back to the menu in the bar, so the page of the listener's own city has the bar then, too
+  // The time that is left is shown on the pages of try me and of a place; a part on its own has the way back to the menu in
+  // the bar, so the page of the listener's own city has the bar then, too
   const ownBar = name === "own" && !inSession;
-  barEl.hidden = !(name === "try" || name === "result" || name === "form" || ownBar);
+  barEl.hidden = !(name === "try" || name === "result" || ownBar);
   ownView.classList.toggle("with-bar", ownBar); // the page leaves room for the bar (see the stylesheet)
   // What the roll-out says about the sea and the planes of a place is only said on the page of a place
   for (const note of document.querySelectorAll(".place-note")) note.hidden = name !== "result";
@@ -1609,7 +1588,7 @@ function openMenu() {
 
 document.getElementById("menu-session").addEventListener("click", () => {
   inSession = true;
-  openBeforeForm();
+  openTry();
 });
 
 document.getElementById("menu-own").addEventListener("click", () => {
@@ -1961,23 +1940,8 @@ function finishCruise() {
   else setBar("", "menu", openMenu);
 }
 
-// Part 1 of the forms is the first page of the listening session, part 2 is on the last page: each is a frame with the form in
-// it (put in each time the page is opened, so that it is a new form every time) and a link to open it in a tab of its own.
-function showForm(frame, link, form) {
-  frame.src = form.embed;
-  link.href = form.link;
-}
-
-function openBeforeForm() {
-  stopCountdown();
-  showForm(formFrame, formLink, FORMS.before);
-  showView("form");
-  setBar("", "next", openTry); // on to try me, which counts the learning time down
-}
-
 function openThanks() {
   hideDataSound(0.2);
-  showForm(thanksFrame, thanksLink, FORMS.after);
   showView("thanks");
 }
 
@@ -1989,7 +1953,6 @@ function startJumpPanel() {
   const jumps = [
     ["info", () => openInfo()],
     ["menu", () => openMenu()],
-    ["form", () => openBeforeForm()],
     ["try me", () => openTry()],
     ["list", () => { resetStrips(true); showView("pick"); }],
     ["place", () => { resetStrips(true); if (unusualCities[0]) chooseFromList(unusualCities[0]); }],

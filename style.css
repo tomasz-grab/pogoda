@@ -726,10 +726,10 @@ input[type="range"]:focus-visible {
   }
 }
 
-/* The last page: the thanks, and the form of part 2 under them */
+/* The last page */
 .thanks {
-  margin: 32px 0 28px;
-  font-size: clamp(24px, 4vw, 40px);
+  margin: 64px 0;
+  font-size: clamp(28px, 6vw, 56px);
   font-weight: 300;
   line-height: 1.1;
   letter-spacing: -0.04em;
@@ -746,35 +746,6 @@ input[type="range"]:focus-visible {
   margin: 0 0 14px;
   font-size: 12px;
   color: #6e6e6e;
-}
-
-/* The forms (part 1 before the listening, part 2 on the last page) are shown as they are, in a frame as wide as the page */
-.form-title {
-  margin: 0 0 16px;
-  font-size: clamp(20px, 3.4vw, 32px);
-  font-weight: 300;
-  line-height: 1.15;
-  letter-spacing: -0.03em;
-}
-
-.form-frame {
-  display: block;
-  width: 100%;
-  height: max(520px, calc(100vh - 200px));
-  border: 0;
-  background: #fff;
-}
-
-.form-link {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: #6e6e6e;
-}
-
-.form-link a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 /* A table: the four instruments of the try me page, and the page of a place. The lines between its columns are the 1px

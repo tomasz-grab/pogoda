@@ -47,16 +47,7 @@
       <p id="menu-status" class="status" role="status"></p>
     </section>
 
-    <!-- Page 4: the form before the listening (part 1 of the forms): the first thing of the listening session. It is
-         shown here, so that nobody has to be sent a link; "next" goes on to try me. The form is put in by app.js when the
-         page is opened. -->
-    <section id="form-view" hidden>
-      <p class="form-title">Before you listen, please fill out the part 1 of the forms.</p>
-      <iframe id="form-frame" class="form-frame" title="Form before the listening" referrerpolicy="no-referrer"></iframe>
-      <p class="form-link"><a id="form-link" target="_blank" rel="noopener">Open the form in a new tab</a></p>
-    </section>
-
-    <!-- Page 5: try me. The listener learns how it works: plays the data and hears what each number does. One column for
+    <!-- Page 4: try me. The listener learns how it works: plays the data and hears what each number does. One column for
          each of the four instruments, in its own colour: its switch and volume, and the data it takes, each with a field
          and a slider; a piece of data that two instruments take is one cell across both. The table is made in app.js.
          In the session the bar at the bottom counts the learning time down, then says that the listener can go on. -->
@@ -66,7 +57,7 @@
       <div id="try-columns" class="columns instruments"></div>
     </section>
 
-    <!-- Page 6: the places with unusual weather right now; the listener chooses one of them and hears it for a minute.
+    <!-- Page 5: the places with unusual weather right now; the listener chooses one of them and hears it for a minute.
          Three more follow (each is offered in the bar), a minute each. The list is filled in by app.js. -->
     <section id="pick-view" hidden>
       <h1>Weather</h1>
@@ -77,7 +68,7 @@
       <p id="status" class="status" role="status"></p>
     </section>
 
-    <!-- Page 7: the listener's own city: only a line to type it in. It is heard for six minutes. -->
+    <!-- Page 6: the listener's own city: only a line to type it in. It is heard for six minutes. -->
     <section id="own-view" hidden>
       <!-- The suggestions float over what is below, so the page does not jump while typing -->
       <div class="search-box">
@@ -123,16 +114,14 @@
       </div>
     </section>
 
-    <!-- The last page, when the listening is over: the thanks, and the form of part 2 under them (put in by app.js) -->
+    <!-- The last page, when the listening is over -->
     <section id="thanks-view" hidden>
       <p class="thanks">Thanks a lot for listening! Now please fill out the part 2 of the forms.</p>
-      <iframe id="thanks-frame" class="form-frame" title="Form after the listening" referrerpolicy="no-referrer"></iframe>
-      <p class="form-link"><a id="thanks-link" target="_blank" rel="noopener">Open the form in a new tab</a></p>
     </section>
 
-    <!-- A bar that stays at the bottom of the window (on the pages of the form, of try me and of a place): the time that is
-         left, and the arrow to go on. On the cruise a second counter, next to the first, says when the place changes. All of
-         it is set in app.js. -->
+    <!-- A bar that stays at the bottom of the window (on the pages of try me and of a place): the time that is left, and
+         the arrow to go on. On the cruise a second counter, next to the first, says when the place changes. All of it is set
+         in app.js. -->
     <div id="bar" class="bar" hidden>
       <div class="bar-times">
         <p id="bar-text" class="bar-text"></p>

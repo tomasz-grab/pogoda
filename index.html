@@ -120,12 +120,14 @@
     </section>
 
     <!-- A bar that stays at the bottom of the window (on the pages of try me and of a place): the time that is left, and
-         the arrow to go on. On the cruise a second counter, next to the first, says when the place changes. All of it is set
-         in app.js. -->
+         the arrow to go on. On the cruise a second counter, next to the first, says when the place changes; and on a page
+         that was opened straight from its address, where the browser keeps the sound off until the first click, a line says so.
+         All of it is set in app.js. -->
     <div id="bar" class="bar" hidden>
       <div class="bar-times">
         <p id="bar-text" class="bar-text"></p>
         <p id="bar-place" class="bar-text bar-place" hidden></p>
+        <p id="bar-sound" class="bar-text bar-place" hidden>Click anywhere to turn the sound on</p>
       </div>
       <button type="button" id="bar-next" class="link next" hidden></button>
     </div>

@@ -57,6 +57,7 @@ const barEl = document.getElementById("bar");
 const barTextEl = document.getElementById("bar-text");
 const barNextEl = document.getElementById("bar-next");
 const barPlaceEl = document.getElementById("bar-place");
+const barSoundEl = document.getElementById("bar-sound");
 const rolloutEl = document.getElementById("rollout");
 
 const planesCountEl = document.getElementById("planes-count");
@@ -496,6 +497,7 @@ function showView(name) {
   }
   // The line of the city is ready to type in, as long as a keyboard is the way in (on a phone it would cover the page)
   if (name === "own" && matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
+  updateSoundHint();
 }
 
 // ── Result page ───────────────────────────────────────────────────────────────
@@ -690,8 +692,8 @@ function buildTitle() {
 function openInfo() {
   showView("info");
 }
-startButton.addEventListener("click", openInfo);
-infoNext.addEventListener("click", openMenu);
+startButton.addEventListener("click", () => navigate("/info"));
+infoNext.addEventListener("click", goMenu);
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
@@ -994,6 +996,13 @@ function unlockSound() {
   if (audioContext.state !== "running") audioContext.resume();
 }
 for (const type of UNLOCK_EVENTS) document.addEventListener(type, unlockSound, { capture: true });
+
+// A page that is opened straight from its address has no click behind it, and the browser keeps the sound off until the first
+// click or key press, so a page that starts by itself (the cruise) would play silently: its bar says so until the sound is on.
+function updateSoundHint() {
+  barSoundEl.hidden = !(audioContext.state !== "running" && currentView === "result");
+}
+audioContext.addEventListener("statechange", updateSoundHint);
 
 // The data of the place on the screen goes into the inlets (see INLETS), each one only when it changes
 function setSoundData(values) {
@@ -1549,7 +1558,7 @@ function openTry() {
     startCountdown(STUDY.learnSeconds, () => setBar("You can go on", "next", leaveTry));
   } else {
     stopCountdown();
-    setBar("", "menu", openMenu);
+    setBar("", "menu", goMenu);
   }
 }
 
@@ -1586,27 +1595,67 @@ function openMenu() {
   showView("menu");
 }
 
-document.getElementById("menu-session").addEventListener("click", () => {
-  inSession = true;
-  openTry();
-});
+// Each of them goes to its address (see "Addresses")
+document.getElementById("menu-session").addEventListener("click", () => navigate("/session"));
+document.getElementById("menu-own").addEventListener("click", () => navigate("/city"));
+document.getElementById("menu-try").addEventListener("click", () => navigate("/tryme"));
+document.getElementById("menu-cruise").addEventListener("click", () => navigate("/cruise"));
 
-document.getElementById("menu-own").addEventListener("click", () => {
-  inSession = false;
-  resetStrips(true); // the places play the full mix, whatever try me left switched off
-  openOwn();
-});
+// ── Addresses ─────────────────────────────────────────────────────────────────
 
-document.getElementById("menu-try").addEventListener("click", () => {
-  inSession = false;
-  openTry();
-});
+// Every part of the site has an address of its own (nowwarming.com/tryme and so on), so that it can be linked to, typed into the
+// address bar and left with the back button. The whole listening session is one address, /session: the pages it goes through
+// (try me, the list, the places, the listener's own city, the cruise) are not addresses of their own, because the session is not
+// to be started in the middle, and its address stays in the bar all along (only the thanks at the end take the place of it:
+// /thanks). The other addresses are the parts of the menu on their own (try me, input your city, the cruise: no time limit),
+// the title, the info page and the menu. The server answers each of them with this same page (PAGES in server.js), and the
+// page opens what the address names. Keep the two lists the same.
+const ROUTES = {
+  "/": () => showView("intro"),
+  "/info": () => openInfo(),
+  "/menu": () => openMenu(),
+  "/session": () => {
+    inSession = true;
+    openTry();
+  },
+  "/tryme": () => openTry(),
+  "/city": () => {
+    resetStrips(true); // the places play the full mix, whatever try me left switched off
+    openOwn();
+  },
+  "/cruise": () => {
+    resetStrips(true);
+    startCruise();
+  },
+  "/thanks": () => openThanks(),
+};
 
-document.getElementById("menu-cruise").addEventListener("click", () => {
+// The address in the bar as a name in ROUTES: no closing slash, no capitals; what is not a page of the site is the title
+function currentPath() {
+  const path = location.pathname.replace(/\/+$/, "").toLowerCase() || "/";
+  return Object.hasOwn(ROUTES, path) ? path : "/";
+}
+
+// Opens the page of an address from nothing: whatever was going on stops, and a part of the site on its own is not a part of a
+// session
+function openRoute(path) {
+  stopStudy();
   inSession = false;
-  resetStrips(true);
-  startCruise();
-});
+  ROUTES[path]();
+}
+
+// Goes to a page and puts its address in the bar, so that the back button comes back to where the listener was (`replace`
+// takes the place of the page that is left, instead of coming after it). ?debug and ?speed stay in the address.
+function navigate(path, { replace = false } = {}) {
+  if (location.pathname !== path) history[replace ? "replaceState" : "pushState"]({}, "", path + location.search);
+  openRoute(path);
+}
+// (a declaration, so that the arrow of the info page can name it before this part of the file is reached)
+function goMenu() {
+  navigate("/menu");
+}
+
+window.addEventListener("popstate", () => openRoute(currentPath()));
 
 // ── The study ─────────────────────────────────────────────────────────────────
 
@@ -1697,7 +1746,7 @@ async function listenTo(city, seconds, onEnd) {
   listening = true;
   if (seconds == null) {
     stopCountdown();
-    setBar("", "menu", openMenu);
+    setBar("", "menu", goMenu);
     return true;
   }
   startCountdown(seconds, () => {
@@ -1744,7 +1793,7 @@ function openOwn() {
     prepareCruise().catch(() => {}); // when it fails, the cruise says so when it is asked for
   } else {
     stopCountdown();
-    setBar("", "menu", openMenu);
+    setBar("", "menu", goMenu);
   }
 }
 
@@ -1915,7 +1964,7 @@ async function startCruise() {
 
   if (alone) {
     stopCountdown();
-    setBar("", "menu", openMenu); // no time is counted down: "menu" is how the cruise ends
+    setBar("", "menu", goMenu); // no time is counted down: "menu" is how the cruise ends
     cruiseTimers.push(setTimeout(finishCruise, (slot * route.length * 1000) / SPEED));
   } else {
     startCountdown(slot * route.length, finishCruise); // the bar counts the whole cruise down
@@ -1936,8 +1985,8 @@ async function startCruise() {
 function finishCruise() {
   clearCruiseTimers();
   endListening();
-  if (inSession) setBar("", "next", openThanks);
-  else setBar("", "menu", openMenu);
+  if (inSession) setBar("", "next", () => navigate("/thanks", { replace: true }));
+  else setBar("", "menu", goMenu);
 }
 
 function openThanks() {
@@ -1992,3 +2041,5 @@ if (new URLSearchParams(location.search).has("debug")) {
   startDebugPanel();
   startJumpPanel();
 }
+// The page the address names (the title is what the page shows to begin with)
+if (currentPath() !== "/") openRoute(currentPath());

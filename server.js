@@ -76,6 +76,10 @@ const STATIC_FILES = {
   "/261110/media/sea.mp3": ["261110/media/sea.mp3", "audio/mpeg"],
 };
 
+// The addresses of the pages of the site (ROUTES in app.js: keep the two lists the same). The same page, index.html, answers all
+// of them, and the page opens what the address names. "/" is in STATIC_FILES.
+const PAGES = new Set(["/info", "/menu", "/session", "/tryme", "/city", "/cruise", "/thanks"]);
+
 function planesRequest(lat, lon) {
   if (API_KEY) {
     return {
@@ -717,12 +721,26 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // A page of the site. Its address is kept without a closing slash and in small letters: the page finds its files by addresses
+  // that are relative to it, which only work from there.
+  const pagePath = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "").toLowerCase() : url.pathname;
+  if (PAGES.has(pagePath)) {
+    if (pagePath !== url.pathname) {
+      res.writeHead(301, { Location: pagePath + url.search });
+      return res.end();
+    }
+    return serveFile(res, "index.html", "text/html");
+  }
+
   const file = STATIC_FILES[url.pathname];
   if (!file) {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     return res.end("Not found");
   }
-  const [name, type] = file;
+  serveFile(res, file[0], file[1]);
+});
+
+function serveFile(res, name, type) {
   const stream = fs.createReadStream(path.join(__dirname, name));
   stream.on("open", () => {
     // no-store: after an edit a plain refresh always shows the new version
@@ -735,7 +753,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Not found");
   });
-});
+}
 
 server.listen(PORT, () => {
   console.log(`Site running at http://localhost:${PORT}`);

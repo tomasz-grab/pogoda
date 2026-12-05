@@ -37,6 +37,23 @@ To try the whole study without waiting for it, open http://localhost:3000/?speed
 
 Opening `index.html` by double-click does not work: the sound, the unusual weather list and the plane counter need the server.
 
+## Addresses
+
+Every part of the site has an address of its own, so that it can be linked to and typed into the address bar. The same page answers all of them and opens what the address names; the back button works between them.
+
+| Address | What it opens |
+| --- | --- |
+| `/` | the title |
+| `/info` | the info page |
+| `/menu` | the menu |
+| `/session` | the whole listening session (try me, the list, the places, the listener's own city and the cruise follow one another, and the address stays `/session` all the way until the thanks) |
+| `/tryme` | try me on its own (no time limit) |
+| `/city` | input your city, on its own |
+| `/cruise` | the cruise on its own (a new city every 10 seconds) |
+| `/thanks` | the last page (the session ends here) |
+
+The list is `ROUTES` in `app.js` and `PAGES` in `server.js` (keep the two the same); a closing slash or capitals in an address are put right by the server. `?debug` and `?speed=30` stay in the address. A page opened straight from its address has no click behind it, so the browser keeps the sound off until the first click or key press: the cruise says so in its bar.
+
 ## FlyItalyADSB key (optional)
 
 Copy `.env.example` to `.env` and paste your key after `FLYITALY_API_KEY=`. The `.env` file is not committed to git.

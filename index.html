@@ -27,6 +27,24 @@
     <button type="button" id="info-next" class="link next info-next" aria-label="Continue"><span aria-hidden="true">→</span></button>
   </section>
 
+  <!-- Page 4: the first page of the listening session (the address /session): what the piece is for (a placeholder in red,
+       to be swapped for the real text) and what is going to happen in the session. No time is counted down on the screen later,
+       so the listener is told here. The times in the list are filled in by app.js from STUDY. The arrow goes on to try me, where
+       the session begins. -->
+  <section id="begin-view" class="intro" hidden>
+    <div class="info-text">
+      <p class="placeholder">Placeholder: what this piece is for. It listens to the present moment through live data. It is not here to alarm you or to tell you what to do: it is not doom, and it is not activist art.</p>
+      <p>This listening session takes about <span data-study="total"></span> and has four parts. An arrow at the bottom says when it is time to go on.</p>
+      <ol class="begin-list">
+        <li><strong>Try me</strong> (<span data-study="learn"></span>): play with the data and hear what each number does.</li>
+        <li><strong>Weather</strong> (<span data-study="places"></span> places, <span data-study="place"></span> each): pick a place with unusual weather right now and hear it; <span data-study="morePlaces"></span> more follow.</li>
+        <li><strong>Your city</strong> (<span data-study="own"></span>): type where you are and hear it.</li>
+        <li><strong>A cruise</strong> (<span data-study="cruise"></span>): a new place every <span data-study="cruisePlace"></span>, <span data-study="cruisePlaces"></span> in all.</li>
+      </ol>
+    </div>
+    <button type="button" id="begin-next" class="link next info-next" aria-label="Begin the listening session"><span aria-hidden="true">→</span></button>
+  </section>
+
   <main id="app" class="app" hidden>
     <!-- Page 3: the menu, after the info: the whole listening session (every page of the study one after another, with its time),
          or one part of it on its own. A part on its own has no time limit; the bar says "menu" and brings the listener back
@@ -47,17 +65,19 @@
       <p id="menu-status" class="status" role="status"></p>
     </section>
 
-    <!-- Page 4: try me. The listener learns how it works: plays the data and hears what each number does. One column for
+    <!-- Page 5: try me. The listener learns how it works: plays the data and hears what each number does. One column for
          each of the four instruments, in its own colour: its switch and volume, and the data it takes, each with a field
          and a slider; a piece of data that two instruments take is one cell across both. The table is made in app.js.
-         In the session the bar at the bottom counts the learning time down, then says that the listener can go on. -->
+         In the session the page has its time (not shown on the screen); when it is up the bar at the bottom says that the
+         listener can go on. The red line under the heading is a placeholder, to be swapped for the real text. -->
     <section id="try-view" hidden>
       <h1>Try me to learn how it works</h1>
+      <p class="try-note placeholder">Placeholder: the mapping is a free interpretation. The data are turned into sound by choices of the artist, and the combinations are arbitrary: no number means a particular note.</p>
 
       <div id="try-columns" class="columns instruments"></div>
     </section>
 
-    <!-- Page 5: the places with unusual weather right now; the listener chooses one of them and hears it for a minute.
+    <!-- Page 6: the places with unusual weather right now; the listener chooses one of them and hears it for a minute.
          Three more follow (each is offered in the bar), a minute each. The list is filled in by app.js. -->
     <section id="pick-view" hidden>
       <h1>Weather</h1>
@@ -68,7 +88,7 @@
       <p id="status" class="status" role="status"></p>
     </section>
 
-    <!-- Page 6: the listener's own city: only a line to type it in. It is heard for six minutes. -->
+    <!-- Page 7: the listener's own city: only a line to type it in. It is heard for six minutes. -->
     <section id="own-view" hidden>
       <!-- The suggestions float over what is below, so the page does not jump while typing -->
       <div class="search-box">
@@ -82,8 +102,8 @@
       <p id="own-status" class="status" role="status"></p>
     </section>
 
-    <!-- The data of a place (one of the list, then the listener's own). The bar at the bottom counts the time of the place
-         down; when it is up the sound fades out and the bar offers the next place. -->
+    <!-- The data of a place (one of the list, then the listener's own). The place has its time (not shown on the screen);
+         when it is up the sound fades out and the bar offers the next place. -->
     <section id="result-view" hidden>
       <!-- The big word of the page, in the middle: it comes and goes slowly, and cannot be clicked -->
       <p class="mark" aria-hidden="true">now</p>
@@ -104,6 +124,9 @@
         <dl class="datum pt" style="--area: a-wind"><dt>Wind</dt><dd id="wind"></dd></dl>
 
         <dl class="datum pt" style="--area: a-planes"><dt>Planes in the air</dt><dd id="planes-count">–</dd></dl>
+        <!-- A line about aviation, so that the plane count does not read as blaming the listener's city: a placeholder in red,
+             to be swapped for the real text. It stands in the empty part of the column under the count. -->
+        <p class="pt pt-note placeholder" style="--area: a-note">Placeholder: a line about aviation. These are all the aircraft in the air around the place, most of them only passing over: they are not this city's doing.</p>
 
         <dl class="datum pt" style="--area: r-air"><dt>Air quality (EAQI)</dt><dd id="air-quality">–</dd></dl>
 
@@ -119,15 +142,14 @@
       <p class="thanks">Thanks a lot for listening! Now please fill out the part 2 of the forms.</p>
     </section>
 
-    <!-- A bar that stays at the bottom of the window (on the pages of try me and of a place): the time that is left, and
-         the arrow to go on. On the cruise a second counter, next to the first, says when the place changes; and on a page
-         that was opened straight from its address, where the browser keeps the sound off until the first click, a line says so.
-         All of it is set in app.js. -->
+    <!-- A bar that stays at the bottom of the window (on the pages of try me and of a place): it says nothing while the time of
+         the page runs (no time is counted down on the screen), and when the time is up it has the arrow to go on; on a page that
+         was opened straight from its address, where the browser keeps the sound off until the first click, a line says so. All of
+         it is set in app.js. -->
     <div id="bar" class="bar" hidden>
       <div class="bar-times">
         <p id="bar-text" class="bar-text"></p>
-        <p id="bar-place" class="bar-text bar-place" hidden></p>
-        <p id="bar-sound" class="bar-text bar-place" hidden>Click anywhere to turn the sound on</p>
+        <p id="bar-sound" class="bar-text bar-hint" hidden>Click anywhere to turn the sound on</p>
       </div>
       <button type="button" id="bar-next" class="link next" hidden></button>
     </div>

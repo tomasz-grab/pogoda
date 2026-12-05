@@ -12,13 +12,15 @@ const SUGGEST_COUNT = 5;
 const TITLE_WORDS = ["NOW,", "WARMING"];
 
 // The study, page by page: 1 intro (the title: a letter goes out while the pointer is on it), 2 info (what the piece is, and
-// an arrow to go on), 3 menu (the whole listening session, or one part of it on its own), 4 try me (the listener learns how
-// it works: 90 seconds), 5 pick (the places with unusual weather: the listener chooses one), 6 result (the data of a place,
-// and its sound: a minute for each of four places of the list, the three after the first offered one by one), 7 own (the
-// listener types the city where they are), 6 result again (six minutes), then the cruise (the page switches between places
-// picked at random, 20 seconds each, 3 minutes in all; a second counter says when the place changes) and 8 thanks. The pages
-// of try me and of a place have a bar with the time that is left. A part chosen on its own from the menu (try me, the
-// listener's own city, the cruise) has no time limit, and its bar says "menu".
+// an arrow to go on), 3 menu (the whole listening session, or one part of it on its own), 4 begin (the first page of the
+// listening session: what it is for, and what is going to happen in it, with the times), 5 try me (the listener learns how it
+// works: 90 seconds), 6 pick (the places with unusual weather: the listener chooses one), 7 result (the data of a place, and
+// its sound: a minute for each of four places of the list, the three after the first offered one by one), 8 own (the listener
+// types the city where they are), 7 result again (six minutes), then the cruise (the page switches between places picked at
+// random, 20 seconds each, 3 minutes in all) and 9 thanks. Every page of the session has its time, but none of it is shown on
+// the screen: a count made the session feel like a game and pointed to what comes next, so the listener is told the times at
+// the start (page 4), and when the time of a page is up its bar says so and offers the way on. A part chosen on its own from
+// the menu (try me, the listener's own city, the cruise) has no time limit, and its bar says "menu".
 // ?speed=30 makes the study 30 times faster, to try it out; ?debug adds buttons to jump from page to page and to end the
 // running timer at once.
 const STUDY = {
@@ -40,6 +42,8 @@ const introTitleEl = document.getElementById("intro-title");
 const startButton = document.getElementById("start-button");
 const infoView = document.getElementById("info-view");
 const infoNext = document.getElementById("info-next");
+const beginView = document.getElementById("begin-view");
+const beginNext = document.getElementById("begin-next");
 const appEl = document.getElementById("app");
 const menuView = document.getElementById("menu-view");
 const menuStatusEl = document.getElementById("menu-status");
@@ -56,7 +60,6 @@ const ownStatusEl = document.getElementById("own-status");
 const barEl = document.getElementById("bar");
 const barTextEl = document.getElementById("bar-text");
 const barNextEl = document.getElementById("bar-next");
-const barPlaceEl = document.getElementById("bar-place");
 const barSoundEl = document.getElementById("bar-sound");
 const rolloutEl = document.getElementById("rollout");
 
@@ -476,15 +479,17 @@ async function loadSea(city) {
   }
 }
 
-const VIEWS = { intro: introView, info: infoView, menu: menuView, try: tryView, pick: pickView, own: ownView, result: resultView, thanks: thanksView };
+const VIEWS = { intro: introView, info: infoView, begin: beginView, menu: menuView, try: tryView, pick: pickView, own: ownView, result: resultView, thanks: thanksView };
 
 function showView(name) {
   const changed = name !== currentView; // a place that follows a place (the cruise) leaves the page where it is
   currentView = name;
   for (const [key, element] of Object.entries(VIEWS)) element.hidden = key !== name;
-  appEl.hidden = name === "intro" || name === "info"; // the title and the info page stand outside the app, with no roll-out
-  // The time that is left is shown on the pages of try me and of a place; a part on its own has the way back to the menu in
-  // the bar, so the page of the listener's own city has the bar then, too
+  // the title, the info page and the first page of the session stand outside the app, with no roll-out
+  appEl.hidden = name === "intro" || name === "info" || name === "begin";
+  // The bar is on the pages of try me and of a place (it has the way on once the time of the page is up: no time is counted
+  // down on the screen); a part on its own has the way back to the menu in the bar, so the page of the listener's own city has
+  // the bar then, too
   const ownBar = name === "own" && !inSession;
   barEl.hidden = !(name === "try" || name === "result" || ownBar);
   ownView.classList.toggle("with-bar", ownBar); // the page leaves room for the bar (see the stylesheet)
@@ -694,6 +699,44 @@ function openInfo() {
 }
 startButton.addEventListener("click", () => navigate("/info"));
 infoNext.addEventListener("click", goMenu);
+
+// The first page of the listening session says what is going to happen in it, with the times of STUDY: nothing is counted down
+// on the screen later (a count made the session feel like a game and pointed to what comes next), so the listener is told here.
+// The page is written in index.html; the times in it are filled in from STUDY, so that the two cannot drift apart.
+const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const words = (number) => NUMBER_WORDS[number] ?? String(number);
+
+// 20 -> "20 seconds", 60 -> "a minute", 90 -> "a minute and a half", 360 -> "6 minutes"
+function spoken(seconds) {
+  if (seconds < 60) return `${seconds} seconds`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  const count = minutes === 1 ? "a minute" : `${minutes} minutes`;
+  if (rest === 0) return count;
+  if (rest === 30) return minutes === 1 ? "a minute and a half" : `${minutes} and a half minutes`;
+  return `${count} ${rest} seconds`;
+}
+
+function fillSessionPlan() {
+  const total = STUDY.learnSeconds + STUDY.places * STUDY.placeSeconds + STUDY.ownSeconds + STUDY.cruisePlaces * STUDY.cruisePlaceSeconds;
+  const values = {
+    total: spoken(Math.round(total / 60) * 60),
+    learn: spoken(STUDY.learnSeconds),
+    places: words(STUDY.places),
+    place: spoken(STUDY.placeSeconds),
+    morePlaces: words(STUDY.places - 1),
+    own: spoken(STUDY.ownSeconds),
+    cruise: spoken(STUDY.cruisePlaces * STUDY.cruisePlaceSeconds),
+    cruisePlace: spoken(STUDY.cruisePlaceSeconds),
+    cruisePlaces: words(STUDY.cruisePlaces),
+  };
+  for (const element of document.querySelectorAll("[data-study]")) element.textContent = values[element.dataset.study] ?? "";
+}
+
+function openBegin() {
+  showView("begin");
+}
+beginNext.addEventListener("click", () => openTry()); // the session begins with try me, whose time starts now
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 
@@ -1541,9 +1584,9 @@ function buildTry() {
 }
 
 // The page opens with every piece of data at its starting number, and the sound ready for them. Every instrument starts
-// off: the listener switches on the ones to hear. In the listening session the bar counts the learning time down, and when
-// it is up it says that the listener can go on; chosen on its own in the menu, the page has no time limit and the bar says
-// "menu".
+// off: the listener switches on the ones to hear. In the listening session the page has its time (not shown on the screen),
+// and when it is up the bar says that the listener can go on; chosen on its own in the menu, the page has no time limit and
+// the bar says "menu".
 function openTry() {
   for (const [name, item] of Object.entries(TRY_DATA)) {
     for (const control of dataControls.get(name) ?? []) control.show(item.start);
@@ -1604,19 +1647,20 @@ document.getElementById("menu-cruise").addEventListener("click", () => navigate(
 // ── Addresses ─────────────────────────────────────────────────────────────────
 
 // Every part of the site has an address of its own (nowwarming.com/tryme and so on), so that it can be linked to, typed into the
-// address bar and left with the back button. The whole listening session is one address, /session: the pages it goes through
-// (try me, the list, the places, the listener's own city, the cruise) are not addresses of their own, because the session is not
-// to be started in the middle, and its address stays in the bar all along (only the thanks at the end take the place of it:
-// /thanks). The other addresses are the parts of the menu on their own (try me, input your city, the cruise: no time limit),
-// the title, the info page and the menu. The server answers each of them with this same page (PAGES in server.js), and the
-// page opens what the address names. Keep the two lists the same.
+// address bar and left with the back button. The whole listening session is one address, /session: it opens with a page that
+// says what is going to happen in it, and the pages it goes through after that (try me, the list, the places, the listener's
+// own city, the cruise) are not addresses of their own, because the session is not to be started in the middle; its address
+// stays in the bar all along (only the thanks at the end take the place of it: /thanks). The other addresses are the parts of
+// the menu on their own (try me, input your city, the cruise: no time limit), the title, the info page and the menu. The server
+// answers each of them with this same page (PAGES in server.js), and the page opens what the address names. Keep the two lists
+// the same.
 const ROUTES = {
   "/": () => showView("intro"),
   "/info": () => openInfo(),
   "/menu": () => openMenu(),
   "/session": () => {
     inSession = true;
-    openTry();
+    openBegin(); // its arrow goes on to try me
   },
   "/tryme": () => openTry(),
   "/city": () => {
@@ -1659,11 +1703,11 @@ window.addEventListener("popstate", () => openRoute(currentPath()));
 
 // ── The study ─────────────────────────────────────────────────────────────────
 
-// The time that is left is counted down in the bar. It runs on a deadline, so a slow page or a hidden tab does not make it
-// late; the seconds shown are those of the study, however fast ?speed makes it pass.
+// The time of a page of the study runs without being shown (a count on the screen made the session feel like a game and
+// pointed to what comes next; the listener is told the times at the start). When it is up, the page goes on: the bar says so and
+// offers the way. It runs on a deadline, so a slow page or a hidden tab does not make it late; ?speed makes it pass faster.
 let countdown = null;
 let countdownEnd = null; // what the running countdown does when it ends
-const formatTime = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 function stopCountdown() {
   clearInterval(countdown);
@@ -1682,17 +1726,16 @@ function startCountdown(seconds, onEnd) {
   stopCountdown();
   countdownEnd = onEnd;
   const end = performance.now() + (seconds * 1000) / SPEED;
-  const show = () => {
-    const left = Math.max(0, Math.ceil(((end - performance.now()) * SPEED) / 1000));
-    barTextEl.textContent = formatTime(left);
-    if (left > 0) return;
+  const check = () => {
+    if (performance.now() < end) return;
     stopCountdown();
     onEnd();
   };
+  barTextEl.textContent = ""; // nothing is shown while the time runs
   barTextEl.classList.remove("error");
   barNextEl.hidden = true;
-  countdown = setInterval(show, 250);
-  show();
+  countdown = setInterval(check, 250);
+  check();
 }
 
 // What the bar says, and the arrow after it with what it does (no label, no arrow)
@@ -1877,7 +1920,6 @@ function prepareCruise() {
 function clearCruiseTimers() {
   cruiseTimers.forEach(clearTimeout);
   cruiseTimers = [];
-  stopPlaceTimer();
 }
 
 // The name of the place changes colour with every place of the cruise (and blinks once, see openCity)
@@ -1890,32 +1932,6 @@ async function showCruisePlace(route, index) {
     if (await openCity(route[i], { quiet: true, nameColor })) return true;
   }
   return false;
-}
-
-// The second counter of the cruise, in the bar next to the first: how long until the place changes. The places change at
-// from + n * slot, so it counts to the next of those, and goes when there is no next place.
-let placeTimer = null;
-
-function stopPlaceTimer() {
-  clearInterval(placeTimer);
-  placeTimer = null;
-  barPlaceEl.hidden = true;
-  barPlaceEl.textContent = "";
-}
-
-function startPlaceTimer(slotSeconds, count, from) {
-  stopPlaceTimer();
-  const slotMs = (slotSeconds * 1000) / SPEED;
-  const show = () => {
-    const now = performance.now();
-    const passed = Math.floor((now - from) / slotMs);
-    if (passed >= count - 1) return stopPlaceTimer(); // the last place has no next one
-    const left = Math.max(0, Math.ceil(((from + (passed + 1) * slotMs - now) * SPEED) / 1000));
-    barPlaceEl.textContent = `next place ${formatTime(left)}`;
-    barPlaceEl.hidden = false;
-  };
-  placeTimer = setInterval(show, 250);
-  show();
 }
 
 async function startCruise() {
@@ -1967,9 +1983,8 @@ async function startCruise() {
     setBar("", "menu", goMenu); // no time is counted down: "menu" is how the cruise ends
     cruiseTimers.push(setTimeout(finishCruise, (slot * route.length * 1000) / SPEED));
   } else {
-    startCountdown(slot * route.length, finishCruise); // the bar counts the whole cruise down
+    startCountdown(slot * route.length, finishCruise); // the whole cruise is timed, and nothing of it is shown
   }
-  startPlaceTimer(slot, route.length, performance.now()); // and the second counter says when the place changes
   route.forEach((city, index) => {
     if (index === 0) return;
     const switchAt = index * slot * 1000;
@@ -2002,6 +2017,7 @@ function startJumpPanel() {
   const jumps = [
     ["info", () => openInfo()],
     ["menu", () => openMenu()],
+    ["begin", () => openBegin()],
     ["try me", () => openTry()],
     ["list", () => { resetStrips(true); showView("pick"); }],
     ["place", () => { resetStrips(true); if (unusualCities[0]) chooseFromList(unusualCities[0]); }],
@@ -2034,6 +2050,7 @@ function startJumpPanel() {
 buildTitle();
 buildTry();
 buildPlaceTable();
+fillSessionPlan();
 loadExtremes();
 setupSound();
 setupTitleSound();

@@ -76,9 +76,39 @@ const STATIC_FILES = {
   "/261110/media/sea.mp3": ["261110/media/sea.mp3", "audio/mpeg"],
 };
 
-// The addresses of the pages of the site (ROUTES in app.js: keep the two lists the same). The same page, index.html, answers all
-// of them, and the page opens what the address names. "/" is in STATIC_FILES.
-const PAGES = new Set(["/info", "/menu", "/session", "/tryme", "/city", "/cruise", "/thanks"]);
+// The site exists twice. The main version is at / and goes on changing. The first version, the site as it was when it was
+// submitted (commit 65be5da), is a copy of it in the folder firstversion/, which answers every address under /firstversion with
+// its own page, files and patches, so that nothing done to the main version can reach it; only this server is shared, with its
+// /api/ (/firstversion/api/ is the same /api/: keep it as it is for the old page).
+const FIRST_VERSION = "/firstversion";
+
+// The addresses of the pages of the site (ROUTES in app.js of either version: keep the lists the same). The same page, the
+// index.html of the version, answers all of them, and the page opens what the address names.
+const PAGE_NAMES = ["/info", "/menu", "/session", "/tryme", "/city", "/cruise", "/thanks"];
+const PAGES = new Map(); // address -> the file that answers it
+for (const [prefix, file] of [["", "index.html"], [FIRST_VERSION, "firstversion/index.html"]]) {
+  for (const name of ["", ...PAGE_NAMES]) PAGES.set(prefix + name || "/", file);
+}
+
+// The files of the first version are found in its folder when the server starts, and only they are served (no address can
+// reach anything else)
+const FIRST_VERSION_TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json", ".mp3": "audio/mpeg" };
+function addFirstVersionFiles() {
+  const dir = path.join(__dirname, "firstversion");
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir, { recursive: true, withFileTypes: true });
+  } catch {
+    return; // no copy of the first version here
+  }
+  for (const entry of entries) {
+    const type = FIRST_VERSION_TYPES[path.extname(entry.name).toLowerCase()];
+    if (!entry.isFile() || !type) continue;
+    const relative = path.relative(dir, path.join(entry.parentPath ?? entry.path, entry.name)).split(path.sep).join("/");
+    STATIC_FILES[`${FIRST_VERSION}/${relative}`] = [`firstversion/${relative}`, type];
+  }
+}
+addFirstVersionFiles();
 
 function planesRequest(lat, lon) {
   if (API_KEY) {
@@ -614,6 +644,8 @@ function sendJson(res, status, body) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
+  // The first version asks /firstversion/api/..., which is the same /api/
+  if (url.pathname.startsWith(`${FIRST_VERSION}/api/`)) url.pathname = url.pathname.slice(FIRST_VERSION.length);
 
   if (url.pathname === "/api/planes") {
     const lat = Number(url.searchParams.get("lat"));
@@ -729,7 +761,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(301, { Location: pagePath + url.search });
       return res.end();
     }
-    return serveFile(res, "index.html", "text/html");
+    return serveFile(res, PAGES.get(pagePath), "text/html");
   }
 
   const file = STATIC_FILES[url.pathname];

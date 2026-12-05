@@ -54,6 +54,10 @@ Every part of the site has an address of its own, so that it can be linked to an
 
 The list is `ROUTES` in `app.js` and `PAGES` in `server.js` (keep the two the same); a closing slash or capitals in an address are put right by the server. `?debug` and `?speed=30` stay in the address. A page opened straight from its address has no click behind it, so the browser keeps the sound off until the first click or key press: the cruise says so in its bar.
 
+## The first version
+
+The site as it was when it was submitted (commit `65be5da`, 5 December 2026) stays on the internet at `/firstversion`, with all of its pages (`/firstversion/session`, `/firstversion/tryme`, `/firstversion/city`, `/firstversion/cruise`, `/firstversion/info`, `/firstversion/menu`, `/firstversion/thanks`), while the main version at `/` goes on changing. It is a copy in the folder `firstversion/` that has its own page, style, script, RNBO patches and recordings, so that nothing done to the main version reaches it: **do not edit the files in `firstversion/`**. Compared with the main version's text of that day it only knows where it lives (`<base href="/firstversion/">` in its `index.html` and `BASE` in its `app.js`). `server.js` answers its addresses and files; its requests to `/firstversion/api/` are answered by the main `/api/`, which is therefore the one thing they share: keep that API as it is for the old page (add things, do not change what it answers).
+
 ## FlyItalyADSB key (optional)
 
 Copy `.env.example` to `.env` and paste your key after `FLYITALY_API_KEY=`. The `.env` file is not committed to git.

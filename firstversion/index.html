@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- THE FIRST VERSION of the site, kept as it was when it was submitted (commit 65be5da, 5 December 2026), at
+       nowwarming.com/firstversion. This folder has its own copy of every file the page uses, so that nothing done to the main
+       version can reach it. The one thing that is not the main version's text: it has to know where it lives. This line makes
+       its files, and its requests to /api/, go to /firstversion/... (the server answers them: its /api/ is the main one's), and
+       BASE in app.js puts /firstversion in front of the addresses of its pages. -->
+  <base href="/firstversion/">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Now, Warming</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;700&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Intro page: giant title (its two words are built in app.js, letter by letter: a letter goes out while the pointer is on it
+       and plays the title patch) and a small "start" -->
+  <section id="intro-view" class="intro">
+    <h1 id="intro-title" class="intro-title" aria-label="Now, warming"></h1>
+    <button type="button" id="start-button" class="link start">start <span aria-hidden="true">→</span></button>
+  </section>
+
+  <!-- Page 2: the info, after the title: what the piece is, in a few lines in the middle of the window, and an arrow at the
+       bottom to go on to the menu -->
+  <section id="info-view" class="intro" hidden>
+    <div class="info-text">
+      <p>What you are about to hear is made from real climate data. The data arrives live and is turned into sound. There are no records from the past and no forecasts of the future*. You hear only what is happening right now. The piece starts when you press start and ends when you leave. Please use headphones if you can, and listen for as long as you like.</p>
+      <p class="info-footnote">*Past data is used for one thing only: to work out the average temperature since 1991, so the piece can tell whether today’s temperature is unusual. An unusual temperature is not always caused by global warming. This is only a rough estimate. It can also come from natural events, such as El Niño, which is happening now (November 2026).</p>
+    </div>
+    <button type="button" id="info-next" class="link next info-next" aria-label="Continue"><span aria-hidden="true">→</span></button>
+  </section>
+
+  <main id="app" class="app" hidden>
+    <!-- Page 3: the menu, after the info: the whole listening session (every page of the study one after another, with its time),
+         or one part of it on its own. A part on its own has no time limit; the bar says "menu" and brings the listener back
+         here. The buttons are set up in app.js. -->
+    <section id="menu-view" hidden>
+      <ul class="menu-list">
+        <li>
+          <button type="button" id="menu-session" class="menu-option">START LISTENING SESSION</button>
+          <p class="menu-note">This will run through everything that is there at the moment</p>
+        </li>
+        <li><button type="button" id="menu-own" class="menu-option">input your city</button></li>
+        <li><button type="button" id="menu-try" class="menu-option">try me</button></li>
+        <li>
+          <button type="button" id="menu-cruise" class="menu-option">take me on a cruise</button>
+          <p class="menu-note">Here the city changes every 10 seconds</p>
+        </li>
+      </ul>
+      <p id="menu-status" class="status" role="status"></p>
+    </section>
+
+    <!-- Page 4: try me. The listener learns how it works: plays the data and hears what each number does. One column for
+         each of the four instruments, in its own colour: its switch and volume, and the data it takes, each with a field
+         and a slider; a piece of data that two instruments take is one cell across both. The table is made in app.js.
+         In the session the bar at the bottom counts the learning time down, then says that the listener can go on. -->
+    <section id="try-view" hidden>
+      <h1>Try me to learn how it works</h1>
+
+      <div id="try-columns" class="columns instruments"></div>
+    </section>
+
+    <!-- Page 5: the places with unusual weather right now; the listener chooses one of them and hears it for a minute.
+         Three more follow (each is offered in the bar), a minute each. The list is filled in by app.js. -->
+    <section id="pick-view" hidden>
+      <h1>Weather</h1>
+
+      <p class="hint">Pick a place with unusual weather right now</p>
+      <p id="extremes-status" class="extremes-status" role="status"></p>
+      <ul id="extremes-list" class="extremes-list" hidden></ul>
+      <p id="status" class="status" role="status"></p>
+    </section>
+
+    <!-- Page 6: the listener's own city: only a line to type it in. It is heard for six minutes. -->
+    <section id="own-view" hidden>
+      <!-- The suggestions float over what is below, so the page does not jump while typing -->
+      <div class="search-box">
+        <form id="search-form" class="search" autocomplete="off">
+          <input id="city-input" type="text" placeholder="Type your city" aria-label="Type your city" autocomplete="off" spellcheck="false" lang="en" required>
+          <button type="submit">Search</button>
+        </form>
+        <ul id="suggestions" class="suggestions" hidden></ul>
+      </div>
+
+      <p id="own-status" class="status" role="status"></p>
+    </section>
+
+    <!-- The data of a place (one of the list, then the listener's own). The bar at the bottom counts the time of the place
+         down; when it is up the sound fades out and the bar offers the next place. -->
+    <section id="result-view" hidden>
+      <!-- The big word of the page, in the middle: it comes and goes slowly, and cannot be clicked -->
+      <p class="mark" aria-hidden="true">now</p>
+
+      <h2 id="place" class="place"></h2>
+
+      <p class="mix-note">Use the sliders to set the volume of each instrument yourself.</p>
+
+      <!-- The table of a place is built like the one of try me: the instruments are its columns, each in its own colour, with
+           its number, name, switch and volume on top (made in app.js). Air is one column with two under it: the weather on
+           the left, the planes on the right. Where each cell goes is set in style.css (--area names the place of a cell). A
+           figure that is not as it should be has its own colour (see tones in style.css). -->
+      <div id="place-columns" class="columns place-table">
+        <dl class="datum pt" style="--area: a-temp"><dt>Temperature</dt><dd id="temp"></dd></dl>
+        <dl class="datum pt" style="--area: a-normal"><dt>Normal at this hour</dt><dd id="normal-range">–</dd></dl>
+        <dl class="datum pt" style="--area: a-compare"><dt>Compared to normal</dt><dd id="normal-compare">–</dd></dl>
+        <dl class="datum pt" style="--area: a-humidity"><dt>Humidity</dt><dd id="humidity"></dd></dl>
+        <dl class="datum pt" style="--area: a-wind"><dt>Wind</dt><dd id="wind"></dd></dl>
+
+        <dl class="datum pt" style="--area: a-planes"><dt>Planes in the air</dt><dd id="planes-count">–</dd></dl>
+
+        <dl class="datum pt" style="--area: r-air"><dt>Air quality (EAQI)</dt><dd id="air-quality">–</dd></dl>
+
+        <dl class="datum pt pt-sea" style="--area: s-dist"><dt>Nearest sea</dt><dd id="sea-distance">–</dd></dl>
+        <dl class="datum pt" style="--area: s-temp"><dt>Sea temperature</dt><dd id="sea-temp">–</dd></dl>
+        <dl class="datum pt" style="--area: s-normal"><dt>Normal for this date</dt><dd id="sea-normal">–</dd></dl>
+        <dl class="datum pt" style="--area: s-compare"><dt>Compared to normal</dt><dd id="sea-compare">–</dd></dl>
+      </div>
+    </section>
+
+    <!-- The last page, when the listening is over -->
+    <section id="thanks-view" hidden>
+      <p class="thanks">Thanks a lot for listening! Now please fill out the part 2 of the forms.</p>
+    </section>
+
+    <!-- A bar that stays at the bottom of the window (on the pages of try me and of a place): the time that is left, and
+         the arrow to go on. On the cruise a second counter, next to the first, says when the place changes; and on a page
+         that was opened straight from its address, where the browser keeps the sound off until the first click, a line says so.
+         All of it is set in app.js. -->
+    <div id="bar" class="bar" hidden>
+      <div class="bar-times">
+        <p id="bar-text" class="bar-text"></p>
+        <p id="bar-place" class="bar-text bar-place" hidden></p>
+        <p id="bar-sound" class="bar-text bar-place" hidden>Click anywhere to turn the sound on</p>
+      </div>
+      <button type="button" id="bar-next" class="link next" hidden></button>
+    </div>
+
+    <!-- The roll-out at the bottom of the pages: where the data comes from and how it is counted -->
+    <details id="rollout" class="rollout">
+      <summary>Data</summary>
+
+      <div class="rollout-body">
+        <p>Weather and air quality come from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, the temperature of the sea from <a href="https://www.ncei.noaa.gov/products/optimum-interpolation-sst" target="_blank" rel="noopener">NOAA OISST</a>.</p>
+
+        <!-- What the page of a place says about its planes and its sea, and when its data was last updated (set in app.js,
+             shown only on that page; empty, it takes no room) -->
+        <p id="planes-note" class="place-note"></p>
+
+        <p id="updated-note" class="place-note"></p>
+
+        <p><strong>The list of places.</strong> How far the temperature right now is outside the usual 1991–2020 range for that city's local time of day, out of about 85 big cities.</p>
+
+        <p><strong>Air.</strong> Normal: the average temperature at this hour of the day around this date (±7 days), 1991–2020. “Usually” is the range most years fall in; “Compared to normal” counts from the nearest edge of that range.</p>
+
+        <p><strong>Air quality.</strong> The European air quality index (EAQI) from Open-Meteo, in five steps from good to very poor. While the wind is above 30 km/h its figure is grey and the sound takes it as 1 (good), whatever it is, so that Rhythm does not hammer.</p>
+
+        <p><strong>Colours.</strong> A figure that shows how far something is from normal changes colour: green when it is normal, yellow when it is off by up to 3°C, burgundy when it is off by more. The air quality is green when it is good, yellow when fair, orange when moderate, and burgundy when poor or worse.</p>
+
+        <p><strong>Sea.</strong> The same for the sea: the daily temperature at the nearest sea cell of the NOAA grid (0.25°, about a day behind), compared with the usual range for the same date over 1991–2020. “Compared to normal” counts from the nearest edge of that range too.</p>
+
+        <p id="sea-note" class="place-note"></p>
+
+        <p><strong>What an anomaly is.</strong> A temperature anomaly is only how far a value is from the usual range, in degrees: inside the range it is normal, outside it is counted from the nearest edge.</p>
+
+        <p><strong>Disclaimer.</strong> An anomaly on this page is only the difference from a calculated normal. The weather anomaly and the sea anomaly shown here might not be caused by anthropogenic global warming: weather and the sea vary from day to day and from year to year without it. This is just a calculation, and the page does not say what caused an anomaly.</p>
+      </div>
+    </details>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

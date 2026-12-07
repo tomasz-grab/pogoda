@@ -59,6 +59,10 @@ The list is `ROUTES` in `app.js` and `PAGES` in `server.js` (keep the two the sa
 
 The site as it was when it was submitted (commit `65be5da`, 5 December 2026) stays on the internet at `/firstversion`, with all of its pages (`/firstversion/session`, `/firstversion/tryme`, `/firstversion/city`, `/firstversion/cruise`, `/firstversion/info`, `/firstversion/menu`, `/firstversion/thanks`), while the main version at `/` goes on changing. It is a copy in the folder `firstversion/` that has its own page, style, script, RNBO patches and recordings, so that nothing done to the main version reaches it: **do not edit the files in `firstversion/`**. Compared with the main version's text of that day it only knows where it lives (`<base href="/firstversion/">` in its `index.html` and `BASE` in its `app.js`). `server.js` answers its addresses and files; its requests to `/firstversion/api/` are answered by the main `/api/`, which is therefore the one thing they share: keep that API as it is for the old page (add things, do not change what it answers).
 
+## The final version
+
+`/finalversion` is the working copy: a copy of the main version made on 7 December 2026 (commit `01e2e91`), in the folder `finalversion/`. It is laid out like the first version: its own page, style, script, RNBO patches and recordings, `<base href="/finalversion/">` in its `index.html` and `BASE` in its `app.js` (read from that line), and the same `/api/`. **All the changes until 12 December 2026 go into `finalversion/`.** The main version at `/` (the files in the root of the project) and the first version at `/firstversion` are not changed meanwhile: the root is to be made again later, and improved in the future. If the final version is ever moved to the root, the line `<base href="/finalversion/">` is the only thing to change (to `<base href="/">`). `server.js` answers the addresses and files of both copies (`COPIES`), and `/finalversion/api/` is the main `/api/`.
+
 ## FlyItalyADSB key (optional)
 
 Copy `.env.example` to `.env` and paste your key after `FLYITALY_API_KEY=`. The `.env` file is not committed to git.

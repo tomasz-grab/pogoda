@@ -7,7 +7,7 @@
        version can reach it. The one thing that is not the main version's text: it has to know where it lives. This line makes
        its files, and its requests to /api/, go to /firstversion/... (the server answers them: its /api/ is the main one's), and
        BASE in app.js puts /firstversion in front of the addresses of its pages. Changed since, on request: the info page text, the width of the inLand column, the menu (its order, and "the list")
-       and the text under inLand on try me. -->
+       the text under inLand on try me, and the cruise of the menu (a new place every 20 seconds). -->
   <base href="/firstversion/">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Now, Warming</title>
@@ -52,7 +52,7 @@
         </li>
         <li>
           <button type="button" id="menu-cruise" class="menu-option">take me on a cruise</button>
-          <p class="menu-note">Here the city changes every 10 seconds</p>
+          <p class="menu-note">Here the city changes every 20 seconds</p>
         </li>
       </ul>
       <p id="menu-status" class="status" role="status"></p>

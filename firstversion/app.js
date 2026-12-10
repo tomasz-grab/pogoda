@@ -34,7 +34,7 @@ const STUDY = {
   ownSeconds: 6 * 60,
   cruisePlaces: 9,
   cruisePlaceSeconds: 20,
-  cruiseMenuPlaceSeconds: 10, // the cruise chosen on its own in the menu: a new place this often
+  cruiseMenuPlaceSeconds: 20, // the cruise chosen on its own in the menu: a new place this often
   cruiseAhead: 3, // ... and the data of the places is asked for this many places ahead of the one on the screen
   cruisePlanesAheadSeconds: 6, // the plane count is only good for seconds, so it is asked for this long before its place comes
   fadeSeconds: 3, // how long the sound takes to fade out when the time of a place is up
@@ -1594,7 +1594,7 @@ function leaveTry() {
 
 // After the title the listener chooses. "START LISTENING SESSION" goes through the whole study, page after page, with the
 // time of each (see "The study"). The other four are parts of it on their own: try me, the list of places, the listener's own
-// city, and the cruise (a new place every 10 seconds). A part on its own has no time limit: its bar says "menu" all the time, and "menu"
+// city, and the cruise (a new place every 20 seconds). A part on its own has no time limit: its bar says "menu" all the time, and "menu"
 // takes the listener back here and stops what is playing.
 function openMenu() {
   stopStudy();
@@ -1841,7 +1841,7 @@ async function listenToOwn(cityOrPromise) {
 // one place at a time (the weather service allows only so many calls in a minute). Only the plane count is asked for just
 // before its place comes.
 // Chosen on its own in the menu, the cruise goes through all the big cities in a random order, a new one every
-// STUDY.cruiseMenuPlaceSeconds, for as long as the listener stays (the whole route is a quarter of an hour): the data of
+// STUDY.cruiseMenuPlaceSeconds, for as long as the listener stays (the whole route is about half an hour): the data of
 // the places is then asked for as it goes, STUDY.cruiseAhead places ahead of the one on the screen.
 let bigCities = null; // the promise of the big cities of the server
 let cruiseReady = null; // the promise of the route being picked

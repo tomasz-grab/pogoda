@@ -319,7 +319,8 @@ h1 {
 
 /* The line of the listener's own city has the bar under it when it is a part on its own ("menu"): the room it takes is
    left under the page too, so that the page does not scroll and the line stays in the middle (the bar is 80px high) */
-#own-view.with-bar {
+#own-view.with-bar,
+#pick-view.with-bar {
   --bar: 80px;
 }
 

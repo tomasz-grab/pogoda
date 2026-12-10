@@ -6,7 +6,8 @@
        nowwarming.com/firstversion. This folder has its own copy of every file the page uses, so that nothing done to the main
        version can reach it. The one thing that is not the main version's text: it has to know where it lives. This line makes
        its files, and its requests to /api/, go to /firstversion/... (the server answers them: its /api/ is the main one's), and
-       BASE in app.js puts /firstversion in front of the addresses of its pages. Changed since, on request: the info page text. -->
+       BASE in app.js puts /firstversion in front of the addresses of its pages. Changed since, on request: the info page text, the width of the inLand column, the menu (its order, and "the list")
+       and the text under inLand on try me. -->
   <base href="/firstversion/">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Now, Warming</title>
@@ -43,8 +44,12 @@
           <button type="button" id="menu-session" class="menu-option">START LISTENING SESSION</button>
           <p class="menu-note">This will run through everything that is there at the moment</p>
         </li>
-        <li><button type="button" id="menu-own" class="menu-option">input your city</button></li>
         <li><button type="button" id="menu-try" class="menu-option">try me</button></li>
+        <li><button type="button" id="menu-pick" class="menu-option">the list</button></li>
+        <li>
+          <button type="button" id="menu-own" class="menu-option">input your city</button>
+          <p class="menu-note">the city</p>
+        </li>
         <li>
           <button type="button" id="menu-cruise" class="menu-option">take me on a cruise</button>
           <p class="menu-note">Here the city changes every 10 seconds</p>

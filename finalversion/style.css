@@ -344,7 +344,8 @@ h1 {
 
 /* The line of the listener's own city has the bar under it when it is a part on its own ("menu"): the room it takes is
    left under the page too, so that the page does not scroll and the line stays in the middle (the bar is 80px high) */
-#own-view.with-bar {
+#own-view.with-bar,
+#pick-view.with-bar {
   --bar: 80px;
 }
 
@@ -813,7 +814,7 @@ input[type="range"]:focus-visible {
     "h-air h-air h-rhythm h-seabass h-inland"
     "m-air m-air m-rhythm m-seabass m-inland"
     "a-temp a-planes r-air s-dist s-dist"
-    "a-normal a-note . s-temp ."
+    "a-normal a-note . s-temp i-state"
     "a-compare a-note . s-normal ."
     "a-humidity a-note . s-compare ."
     "a-wind a-note . . .";
@@ -863,6 +864,14 @@ input[type="range"]:focus-visible {
   padding: 10px 12px;
   font-size: 12px;
   line-height: 1.35;
+}
+
+/* Under inLand: "Sea nearby" or "Far from the sea", in the type of the figures */
+.pt-state {
+  font-size: 18px;
+  font-weight: 300;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
 
 /* Air's heading and mixer go across its two columns: they have the colour of Air behind them (it covers the line between the
@@ -985,7 +994,7 @@ input[type="range"]:focus-visible {
       "h-seabass h-inland"
       "m-seabass m-inland"
       "s-dist s-dist"
-      "s-temp ."
+      "s-temp i-state"
       "s-normal ."
       "s-compare .";
   }

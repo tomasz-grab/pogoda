@@ -90,7 +90,8 @@ const COPIES = ["firstversion", "finalversion"];
 const PAGE_NAMES = ["/info", "/menu", "/session", "/tryme", "/city", "/cruise", "/thanks"];
 const PAGES = new Map(); // address -> the file that answers it
 for (const [prefix, file] of [["", "index.html"], ...COPIES.map((name) => [`/${name}`, `${name}/index.html`])]) {
-  for (const name of ["", ...PAGE_NAMES]) PAGES.set(prefix + name || "/", file);
+  const names = prefix ? [...PAGE_NAMES, "/list"] : PAGE_NAMES; // "the list" is in the menu of the copies, not of the main version
+  for (const name of ["", ...names]) PAGES.set(prefix + name || "/", file);
 }
 
 // The files of a copy are found in its folder when the server starts, and only they are served (no address can reach anything

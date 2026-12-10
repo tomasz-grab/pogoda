@@ -385,6 +385,7 @@ const seaDistanceEl = document.getElementById("sea-distance");
 const seaTempEl = document.getElementById("sea-temp");
 const seaNormalEl = document.getElementById("sea-normal");
 const seaCompareEl = document.getElementById("sea-compare");
+const inlandStateEl = document.getElementById("inland-state");
 const seaNoteEl = document.getElementById("sea-note");
 let seaCity = null;
 
@@ -400,6 +401,7 @@ const tenth = (value) => Math.round(value * 10) / 10;
 // The distance shown, and the one the synths get. Tenths of a kilometre while it is short.
 function showSeaDistance(km) {
   seaDistanceEl.textContent = `${km < 10 ? tenth(km).toFixed(1) : Math.round(km).toLocaleString("en-GB")} km away`;
+  inlandStateEl.textContent = km > INLAND.km ? "Far from the sea" : "Sea nearby";
   setSoundData({ seadistance: km });
 }
 
@@ -426,6 +428,7 @@ async function loadCoastDistance(city) {
 async function loadSea(city) {
   seaCity = city;
   seaDistanceEl.textContent = "looking for the sea…";
+  inlandStateEl.textContent = "–"; // until the distance is known
   setSeaTemperature();
   setTone(seaTempCellEl, null); // the tone of the sea comes with its normal
   setTone(seaCompareCellEl, null);
@@ -439,7 +442,10 @@ async function loadSea(city) {
     const haveCoast = (await coast) !== null;
     if (city !== seaCity) return;
     if (!sea.found) {
-      if (!haveCoast) seaDistanceEl.textContent = "none within about 2,500 km";
+      if (!haveCoast) {
+        seaDistanceEl.textContent = "none within about 2,500 km";
+        inlandStateEl.textContent = "Far from the sea";
+      }
       setSeaTemperature("–", "–", "–", "There is no sea within about 2,500 km, so there is no sea temperature.");
       return;
     }
@@ -496,11 +502,13 @@ function showView(name) {
   // The roll-out ("Data +") is only there before and after the listening: on the menu and on the last page
   rolloutEl.hidden = !(name === "menu" || name === "thanks");
   // The bar is on the pages of try me and of a place (it has the way on once the time of the page is up: no time is counted
-  // down on the screen); a part on its own has the way back to the menu in the bar, so the page of the listener's own city has
-  // the bar then, too
+  // down on the screen); a part on its own has the way back to the menu in the bar, so the page of the listener's own city and
+  // the list have the bar then, too
   const ownBar = name === "own" && !inSession;
-  barEl.hidden = !(name === "try" || name === "result" || ownBar);
+  const listBar = name === "pick" && !inSession;
+  barEl.hidden = !(name === "try" || name === "result" || ownBar || listBar);
   ownView.classList.toggle("with-bar", ownBar); // the page leaves room for the bar (see the stylesheet)
+  pickView.classList.toggle("with-bar", listBar);
   // What the roll-out says about the sea and the planes of a place is only said on the page of a place
   for (const note of document.querySelectorAll(".place-note")) note.hidden = name !== "result";
   if (changed) {
@@ -858,7 +866,7 @@ const INSTRUMENTS = [
     color: "#78a9e6",
     data: [
       // measured: a low tone, quieter the farther the sea (almost gone by 200 km), with more overtones the farther off normal
-      { note: "SeaBass takes two things: the distance from the sea and the sea temperature. The closer the sea, the louder it plays. The further the temperature is from normal, the rougher it sounds." },
+      { note: "The closer the sea, the louder it plays. The further the temperature is from normal, the rougher it sounds." },
       "seadistance",
       "seatempdeviation",
     ],
@@ -868,7 +876,7 @@ const INSTRUMENTS = [
     audio: 2,
     color: "#b99a2e",
     data: [
-      { note: `inLand takes one thing only: the distance from the sea. It switches on when you are far from it, more than ${INLAND.km} km.` },
+      { note: `inLand switches on when you are more than ${INLAND.km} km from the sea.` },
       "seadistance",
       { switch: "seadistance" },
     ],
@@ -1646,8 +1654,8 @@ function leaveTry() {
 // ── The menu ──────────────────────────────────────────────────────────────────
 
 // After the title the listener chooses. "START LISTENING SESSION" goes through the whole study, page after page, with the
-// time of each (see "The study"). The other three are parts of it on their own: try me, the listener's own city, and the
-// cruise (a new place every 10 seconds). A part on its own has no time limit: its bar says "menu" all the time, and "menu"
+// time of each (see "The study"). The other four are parts of it on their own: try me, the list of places, the listener's own
+// city, and the cruise (a new place every 10 seconds). A part on its own has no time limit: its bar says "menu" all the time, and "menu"
 // takes the listener back here and stops what is playing.
 function openMenu() {
   stopStudy();
@@ -1660,6 +1668,7 @@ function openMenu() {
 document.getElementById("menu-session").addEventListener("click", () => navigate("/session"));
 document.getElementById("menu-own").addEventListener("click", () => navigate("/city"));
 document.getElementById("menu-try").addEventListener("click", () => navigate("/tryme"));
+document.getElementById("menu-pick").addEventListener("click", () => navigate("/list"));
 document.getElementById("menu-cruise").addEventListener("click", () => navigate("/cruise"));
 
 // ── Addresses ─────────────────────────────────────────────────────────────────
@@ -1669,7 +1678,7 @@ document.getElementById("menu-cruise").addEventListener("click", () => navigate(
 // says what is going to happen in it, and the pages it goes through after that (try me, the list, the places, the listener's
 // own city, the cruise) are not addresses of their own, because the session is not to be started in the middle; its address
 // stays in the bar all along (only the thanks at the end take the place of it: /thanks). The other addresses are the parts of
-// the menu on their own (try me, input your city, the cruise: no time limit), the title, the info page and the menu. The server
+// the menu on their own (try me, the list, input your city, the cruise: no time limit), the title, the info page and the menu. The server
 // answers each of them with this same page (PAGES in server.js), and the page opens what the address names. Keep the two lists
 // the same.
 const ROUTES = {
@@ -1681,6 +1690,10 @@ const ROUTES = {
     openBegin(); // its arrow goes on to try me
   },
   "/tryme": () => openTry(),
+  "/list": () => {
+    resetStrips(true);
+    openList();
+  },
   "/city": () => {
     resetStrips(true); // the places play the full mix, whatever try me left switched off
     openOwn();
@@ -1826,6 +1839,14 @@ async function listenTo(city, seconds, onEnd) {
 const heard = []; // the places of the list that have been listened to, in order
 const placeName = (city) => `${city.name}, ${city.country}`;
 
+// The list on its own (from the menu): the same places, but the one chosen has no time limit, and the bar says "menu"
+function openList() {
+  hideDataSound(0.2);
+  showView("pick");
+  stopCountdown();
+  setBar("", "menu", goMenu);
+}
+
 function chooseFromList(city) {
   if (busy) return;
   heard.length = 0;
@@ -1836,7 +1857,8 @@ async function listenToListPlace(city) {
   if (busy) return;
   busy = true;
   hideDataSound(0.2); // what is still fading out from the place before is cut short
-  if (await listenTo(city, STUDY.placeSeconds, afterListPlace)) heard.push(placeName(city));
+  if (!inSession) await listenTo(city);
+  else if (await listenTo(city, STUDY.placeSeconds, afterListPlace)) heard.push(placeName(city));
   busy = false;
 }
 

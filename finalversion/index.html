@@ -28,8 +28,8 @@
        bottom to go on to the menu -->
   <section id="info-view" class="intro" hidden>
     <div class="info-text">
-      <p>What you are about to hear is made from real climate data. The data arrives live and is turned into sound. There are no records from the past and no forecasts of the future*. You hear only what is happening right now. The piece starts when you press start and ends when you leave. Please use headphones if you can, and listen for as long as you like.</p>
-      <p class="info-footnote">*Past data is used for one thing only: to work out the average temperature since 1991, so the piece can tell whether today’s temperature is unusual. An unusual temperature is not always caused by global warming. This is only a rough estimate. It can also come from natural events, such as El Niño, which is happening now (November 2026).</p>
+      <p>The sounds you are about to hear in the moment are an interpretation of real climate data. The data is live*, and there is no data from the past and no future predictions. The sound starts when you enter and ends when you leave. Please use your headphones. Stay as long as you like.</p>
+      <p class="info-footnote">*Past data is used for one thing only: to calculate the average temperature since 1991, so the piece can tell whether today’s temperature is unusual. An unusual temperature is not always caused by global warming. This is only a rough estimate. It can also result from natural events, such as El Niño, which is happening now (November 2026).</p>
     </div>
     <button type="button" id="info-next" class="link next info-next" aria-label="Continue"><span aria-hidden="true">→</span></button>
   </section>
@@ -62,8 +62,12 @@
           <button type="button" id="menu-session" class="menu-option">START LISTENING SESSION</button>
           <p class="menu-note">This will run through everything that is there at the moment</p>
         </li>
-        <li><button type="button" id="menu-own" class="menu-option">input your city</button></li>
         <li><button type="button" id="menu-try" class="menu-option">try me</button></li>
+        <li><button type="button" id="menu-pick" class="menu-option">the list</button></li>
+        <li>
+          <button type="button" id="menu-own" class="menu-option">input your city</button>
+          <p class="menu-note">the city</p>
+        </li>
         <li>
           <button type="button" id="menu-cruise" class="menu-option">take me on a cruise</button>
           <p class="menu-note">Here the city changes every 10 seconds</p>
@@ -141,6 +145,9 @@
         <dl class="datum pt" style="--area: s-temp"><dt>Sea temperature</dt><dd id="sea-temp">–</dd></dl>
         <dl class="datum pt" style="--area: s-normal"><dt>Normal for this date</dt><dd id="sea-normal">–</dd></dl>
         <dl class="datum pt" style="--area: s-compare"><dt>Compared to normal</dt><dd id="sea-compare">–</dd></dl>
+
+        <!-- Under inLand: whether the sea is near or far, which is what switches inLand on (set in app.js) -->
+        <p id="inland-state" class="datum pt pt-state" style="--area: i-state">–</p>
       </div>
     </section>
 

@@ -773,8 +773,8 @@ input[type="range"]:focus-visible {
    the numbers of their lines, and a cell that goes across two columns has the colours of both behind it (--sea-split is where
    the second begins). The rows of the table are shared by the columns, so its lines run right across. */
 .columns.place-table {
-  --sea-split: 60%;
-  grid-template-columns: 1.5fr 1fr 1.1fr 1.2fr 0.8fr;
+  --sea-split: 50%;
+  grid-template-columns: 1.5fr 1fr 1.1fr 1.1fr 1.1fr; /* Rhythm, SeaBass and inLand are equally wide */
   grid-template-areas:
     "h-air h-air h-rhythm h-seabass h-inland"
     "m-air m-air m-rhythm m-seabass m-inland"
@@ -791,8 +791,8 @@ input[type="range"]:focus-visible {
   min-width: 0;
 }
 
-/* The names of the instruments get smaller with the window while the five columns stand side by side, so that "inLand" stays in
-   its narrow one */
+/* The names of the instruments get smaller with the window while the five columns stand side by side, so that each stays in
+   its column */
 @media (min-width: 721px) {
   .place-table .instrument-name {
     font-size: clamp(20px, 3vw, 26px);

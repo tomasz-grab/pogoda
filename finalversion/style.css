@@ -295,6 +295,12 @@ h1 {
   text-align: center;
 }
 
+/* The list of places and the line of the city have no roll-out under them: only the padding of the body */
+#pick-view,
+#own-view {
+  --below: calc(64px + var(--bar, 0px));
+}
+
 /* The menu: the ways to go on, one under another. A note under an option is small and grey. */
 .menu-list {
   margin: 0;
@@ -928,6 +934,11 @@ input[type="range"]:focus-visible {
   #own-view {
     --above: 24px;
     --below: calc(96px + var(--bar, 0px));
+  }
+
+  #pick-view,
+  #own-view {
+    --below: calc(48px + var(--bar, 0px));
   }
 
   .search input {

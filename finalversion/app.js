@@ -493,6 +493,8 @@ function showView(name) {
   for (const [key, element] of Object.entries(VIEWS)) element.hidden = key !== name;
   // the title, the info page and the first page of the session stand outside the app, with no roll-out
   appEl.hidden = name === "intro" || name === "info" || name === "begin";
+  // The roll-out ("Data +") is only there before and after the listening: on the menu and on the last page
+  rolloutEl.hidden = !(name === "menu" || name === "thanks");
   // The bar is on the pages of try me and of a place (it has the way on once the time of the page is up: no time is counted
   // down on the screen); a part on its own has the way back to the menu in the bar, so the page of the listener's own city has
   // the bar then, too
@@ -850,7 +852,17 @@ const INLAND = { km: 200, near: 50, far: 300 };
 const INSTRUMENTS = [
   { name: "Air", audio: "synth", color: "#cfcfcf", data: ["planes", "windspeed", "tempdeviation", "temperature", "humidity"] },
   { name: "Rhythm", audio: 0, color: "#ffffff", data: ["airquality", "windspeed", "tempdeviation"] },
-  { name: "SeaBass", audio: 1, color: "#78a9e6", data: ["seatempdeviation", "seadistance"] },
+  {
+    name: "SeaBass",
+    audio: 1,
+    color: "#78a9e6",
+    data: [
+      // measured: a low tone, quieter the farther the sea (almost gone by 200 km), with more overtones the farther off normal
+      { note: "SeaBass takes two things: the distance from the sea and the sea temperature. The closer the sea, the louder it plays. The further the temperature is from normal, the rougher it sounds." },
+      "seadistance",
+      "seatempdeviation",
+    ],
+  },
   {
     name: "inLand",
     audio: 2,

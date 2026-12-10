@@ -6,7 +6,7 @@
        nowwarming.com/firstversion. This folder has its own copy of every file the page uses, so that nothing done to the main
        version can reach it. The one thing that is not the main version's text: it has to know where it lives. This line makes
        its files, and its requests to /api/, go to /firstversion/... (the server answers them: its /api/ is the main one's), and
-       BASE in app.js puts /firstversion in front of the addresses of its pages. -->
+       BASE in app.js puts /firstversion in front of the addresses of its pages. Changed since, on request: the info page text. -->
   <base href="/firstversion/">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Now, Warming</title>
@@ -27,8 +27,8 @@
        bottom to go on to the menu -->
   <section id="info-view" class="intro" hidden>
     <div class="info-text">
-      <p>What you are about to hear is made from real climate data. The data arrives live and is turned into sound. There are no records from the past and no forecasts of the future*. You hear only what is happening right now. The piece starts when you press start and ends when you leave. Please use headphones if you can, and listen for as long as you like.</p>
-      <p class="info-footnote">*Past data is used for one thing only: to work out the average temperature since 1991, so the piece can tell whether today’s temperature is unusual. An unusual temperature is not always caused by global warming. This is only a rough estimate. It can also come from natural events, such as El Niño, which is happening now (November 2026).</p>
+      <p>The sounds you are about to hear in the moment are an interpretation of real climate data. The data is live*, and there is no data from the past and no future predictions. The sound starts when you enter and ends when you leave. Please use your headphones. Stay as long as you like.</p>
+      <p class="info-footnote">*Past data is used for one thing only: to calculate the average temperature since 1991, so the piece can tell whether today’s temperature is unusual. An unusual temperature is not always caused by global warming. This is only a rough estimate. It can also result from natural events, such as El Niño, which is happening now (November 2026).</p>
     </div>
     <button type="button" id="info-next" class="link next info-next" aria-label="Continue"><span aria-hidden="true">→</span></button>
   </section>

@@ -149,17 +149,38 @@ h1 {
   color: #d90000 !important;
 }
 
-/* The first page of the listening session (laid out like the info page): after the lines of what the piece is for, the parts
-   of the session, a little smaller */
+/* The first page of the listening session (laid out like the info page): after the lines of who the piece is for, the parts
+   of the session and the word about help, a little smaller. The room under it is for the arrow, where the text is as tall as
+   the window. */
+#begin-view {
+  padding-bottom: 48px;
+}
+
+.info-text .begin-what {
+  margin-bottom: 0.4em;
+}
+
 .begin-list {
-  margin: 1.1em 0 0;
+  margin: 0;
   padding-left: 1.3em;
   font-size: 0.74em;
   line-height: 1.4;
 }
 
 .begin-list li + li {
-  margin-top: 0.55em;
+  margin-top: 0.4em;
+}
+
+.info-text .begin-care {
+  margin-top: 1.4em;
+  font-size: 0.74em;
+  line-height: 1.4;
+}
+
+.begin-care a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* The footnote of the asterisk: a little smaller than the text above it, and grey */
@@ -725,6 +746,19 @@ input[type="range"]:focus-visible {
   text-align: right;
 }
 
+/* Once the time of the page is up, the way on is three times as big, and comes and goes slowly like "now" (steady while the
+   pointer or the keyboard is on it, so that it is easy to hit) */
+.bar .next.time-up {
+  font-size: 3em;
+  line-height: 1;
+  animation: breathe 10s ease-in-out infinite;
+}
+
+.bar .next.time-up:hover,
+.bar .next.time-up:focus-visible {
+  animation: none;
+}
+
 /* "now" on the page of a place, the big word of the page, in small letters and in the middle: it comes and goes slowly, once
    every 10 seconds, and nothing happens when it is clicked. People who ask their system for less motion get it steady. The
    word has no tall letters, so the line is short; the padding on the right takes back the tightening after its last letter
@@ -756,7 +790,8 @@ input[type="range"]:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .mark,
-  .link.start {
+  .link.start,
+  .bar .next.time-up {
     animation: none;
   }
 }
@@ -858,7 +893,7 @@ input[type="range"]:focus-visible {
   grid-column: 5;
 }
 
-/* The note under the plane count (a line about aviation: a placeholder for now) stands in the empty part of that column */
+/* The note under the plane count (a line about the planes) stands in the empty part of that column */
 .pt-note {
   margin: 0;
   padding: 10px 12px;

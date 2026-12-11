@@ -175,7 +175,7 @@
       <summary>Data</summary>
 
       <div class="rollout-body">
-        <p>Weather and air quality come from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, the temperature of the sea from <a href="https://www.ncei.noaa.gov/products/optimum-interpolation-sst" target="_blank" rel="noopener">NOAA OISST</a>, the planes in the air from <a href="https://adsb.fi/" target="_blank" rel="noopener">adsb.fi</a>.</p>
+        <p>Weather and air quality come from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, the temperature of the sea from <a href="https://www.ncei.noaa.gov/products/optimum-interpolation-sst" target="_blank" rel="noopener">NOAA OISST</a> (or from <a href="https://coralreefwatch.noaa.gov/" target="_blank" rel="noopener">NOAA Coral Reef Watch</a> when OISST is not available), the planes in the air from <a href="https://adsb.fi/" target="_blank" rel="noopener">adsb.fi</a>.</p>
 
         <!-- What the page of a place says about its planes and its sea, and when its data was last updated (set in app.js,
              for that page only, where the roll-out is not shown at the moment; empty, it takes no room) -->
@@ -191,7 +191,7 @@
 
         <p><strong>Colours.</strong> A figure that shows how far something is from normal changes colour: green when it is normal, yellow when it is off by up to 3°C, burgundy when it is off by more. The air quality is green when it is good, yellow when fair, orange when moderate, and burgundy when poor or worse.</p>
 
-        <p><strong>Sea.</strong> The same for the sea: the daily temperature at the nearest sea cell of the NOAA grid (0.25°, about a day behind), compared with the usual range for the same date over 1991–2020. “Compared to normal” counts from the nearest edge of that range too.</p>
+        <p><strong>Sea.</strong> The same for the sea: the daily temperature at the nearest sea cell of the NOAA grid (0.25°, a day or two behind), compared with the usual range for the same date over 1991–2020. “Compared to normal” counts from the nearest edge of that range too.</p>
 
         <p id="sea-note" class="place-note"></p>
 

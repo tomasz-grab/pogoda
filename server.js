@@ -479,15 +479,34 @@ function listedNormal(lat, lon, month, day, hour) {
 // before 2023, so there is nothing to call "normal". NOAA's OISST (daily sea surface temperature on a 0.25°
 // grid, 1981 to now, land cells are empty) has both: we use it to find the nearest sea, read its temperature
 // from the near-real-time version (one day behind) and compute the normal from the final version.
-const ERDDAP_URL = "https://coastwatch.pfeg.noaa.gov/erddap/griddap";
-const SST_FINAL = "ncdcOisst21Agg_LonPM180"; // 1981 until about two weeks ago
-const SST_NEAR_REAL_TIME = "ncdcOisst21NrtAgg_LonPM180"; // until yesterday
+// When the server of OISST does not answer, the same is read from NOAA Coral Reef Watch (CoralTemp: daily, on a 0.05°
+// grid, 1985 to now, on another server). A temperature and its normal always come from the same one of the two.
+const SEA_SOURCES = [
+  {
+    name: "NOAA OISST",
+    url: "https://coastwatch.pfeg.noaa.gov/erddap/griddap",
+    latest: "ncdcOisst21NrtAgg_LonPM180", // until yesterday
+    history: "ncdcOisst21Agg_LonPM180", // 1981 until about two weeks ago
+    variable: "sst",
+    depth: "[(0.0):1:(0.0)]", // it has a depth too, with the surface as its only value
+    step: 1, // the search for the sea reads every cell of the grid
+  },
+  {
+    name: "NOAA Coral Reef Watch",
+    url: "https://coastwatch.noaa.gov/erddap/griddap",
+    latest: "noaacrwsstDaily",
+    history: "noaacrwsstDaily",
+    variable: "analysed_sst",
+    depth: "",
+    step: 5, // every fifth cell, so they are 0.25° apart, as in the other
+  },
+];
 const SEA_SEARCH_DEGREES = [3, 10, 25]; // half-widths of the boxes searched around the place, smallest first
 const SEA_NORMAL_CONCURRENCY = 4;
 const SEA_NORMAL_MIN_YEARS = 20;
 const seaCache = new Map();
 const seaNormalsCache = new Map();
-let latestSeaDay = null;
+const seaCellSources = new Map(); // the source each sea cell was found in, for working out its normal
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -498,66 +517,91 @@ function distanceKm(lat1, lon1, lat2, lon2) {
   return 2 * 6371 * Math.asin(Math.sqrt(a));
 }
 
-// The NOAA server now and then answers 5xx or drops a connection: try twice before giving up. When it is really
-// down (a connection that never opens), the failure is remembered for a minute, so that every place opened in the
-// meantime gets "unavailable" at once instead of waiting for the time-out again. The log says why there is no sea
-// temperature once when it goes down, and once again when the server answers again.
-const ERDDAP_HOST = new URL(ERDDAP_URL).host;
-let erddapDownUntil = 0;
-let erddapDown = false; // the log has said that it is down
-async function fetchErddap(dataset, query) {
-  if (Date.now() < erddapDownUntil) throw new Error(`NOAA ERDDAP (${ERDDAP_HOST}) is not reachable, so there is no sea temperature for now`);
+async function askErddap(source, dataset, query) {
+  const response = await fetch(`${source.url}/${dataset}.json?${query}`, { signal: AbortSignal.timeout(8000) });
+  if (response.ok) return (await response.json()).table.rows; // [time, (depth,) latitude, longitude, temperature]
+  throw Object.assign(new Error(`${source.name} responded with error ${response.status}`), { final: response.status < 500 });
+}
+
+// A server that is down is left alone, so that the places opened in the meantime go to the other source at once
+// instead of waiting for the time-out again. It is asked again every minute, with nobody waiting for the answer.
+// The log says so once when it goes down, and once again when it answers again.
+function leaveAlone(source, reason) {
+  if (source.down) return;
+  source.down = true;
+  console.error(`${source.name} (${new URL(source.url).host}) does not answer (${reason}): it is asked again every minute`);
+  const check = setInterval(async () => {
+    try {
+      await askErddap(source, source.latest, "time[(last)]");
+    } catch {
+      return;
+    }
+    clearInterval(check);
+    source.down = false;
+    console.log(`${source.name} answers again`);
+  }, 60 * 1000);
+}
+
+// A NOAA server now and then answers 5xx or drops a connection: try twice before giving up
+async function fetchErddap(source, dataset, query) {
+  if (source.down) throw new Error(`${source.name} does not answer`);
   for (let attempt = 1; ; attempt++) {
     try {
-      const response = await fetch(`${ERDDAP_URL}/${dataset}.json?${query}`, { signal: AbortSignal.timeout(8000) });
-      if (response.ok) {
-        if (erddapDown) console.log(`NOAA ERDDAP (${ERDDAP_HOST}) answers again: the sea temperature is back`);
-        erddapDown = false;
-        return (await response.json()).table.rows; // [time, zlev, latitude, longitude, sst]
-      }
-      if (response.status < 500) throw Object.assign(new Error(`NOAA ERDDAP responded with error ${response.status}`), { final: true });
-      throw new Error(`NOAA ERDDAP responded with error ${response.status}`);
+      return await askErddap(source, dataset, query);
     } catch (error) {
       if (error.final) throw error;
       if (attempt >= 2) {
-        erddapDownUntil = Date.now() + 60 * 1000;
         const reason = error.name === "TimeoutError" ? "no answer within 8 seconds" : error.cause?.code ?? error.message;
-        if (!erddapDown) console.error(`NOAA ERDDAP (${ERDDAP_HOST}) does not answer (${reason}): there is no sea temperature until it does, and the server tries again every minute`);
-        erddapDown = true;
-        throw new Error(`NOAA ERDDAP (${ERDDAP_HOST}) does not answer (${reason})`);
+        leaveAlone(source, reason);
+        throw new Error(`${source.name} does not answer (${reason})`);
       }
       await sleep(800);
     }
   }
 }
 
-async function latestSeaDate() {
-  if (latestSeaDay && Date.now() - latestSeaDay.at < 30 * 60 * 1000) return latestSeaDay.date;
-  const rows = await fetchErddap(SST_NEAR_REAL_TIME, "time[(last)]");
-  latestSeaDay = { at: Date.now(), date: rows[0][0].slice(0, 10) };
-  return latestSeaDay.date;
+// Does the job with the first source, and if that fails, with the next
+async function fromSeaSources(job, sources = SEA_SOURCES) {
+  let failure;
+  for (const source of sources) {
+    try {
+      return await job(source);
+    } catch (error) {
+      failure = error;
+    }
+  }
+  throw failure;
+}
+
+async function latestSeaDate(source) {
+  if (source.day && Date.now() - source.day.at < 30 * 60 * 1000) return source.day.date;
+  const rows = await fetchErddap(source, source.latest, "time[(last)]");
+  source.day = { at: Date.now(), date: rows[0][0].slice(0, 10) };
+  return source.day.date;
 }
 
 // Searches boxes of growing size for sea cells; a hit only counts once it is closer than the box's inscribed
 // circle (otherwise a nearer sea just outside the box could be missed), except in the largest box
-async function computeNearestSea(lat, lon) {
-  const date = await latestSeaDate();
+async function computeNearestSea(source, date, lat, lon) {
   for (const [i, degrees] of SEA_SEARCH_DEGREES.entries()) {
-    const latitudes = `(${clamp(lat - degrees, -89.875, 89.875)}):1:(${clamp(lat + degrees, -89.875, 89.875)})`;
-    const longitudes = `(${clamp(lon - degrees, -179.875, 179.875)}):1:(${clamp(lon + degrees, -179.875, 179.875)})`;
-    const rows = await fetchErddap(SST_NEAR_REAL_TIME, `sst[(${date}T12:00:00Z):1:(${date}T12:00:00Z)][(0.0):1:(0.0)][${latitudes}][${longitudes}]`);
+    const latitudes = `(${clamp(lat - degrees, -89.875, 89.875)}):${source.step}:(${clamp(lat + degrees, -89.875, 89.875)})`;
+    const longitudes = `(${clamp(lon - degrees, -179.875, 179.875)}):${source.step}:(${clamp(lon + degrees, -179.875, 179.875)})`;
+    const rows = await fetchErddap(source, source.latest, `${source.variable}[(${date}T12:00:00Z):1:(${date}T12:00:00Z)]${source.depth}[${latitudes}][${longitudes}]`);
 
     let best = null;
-    for (const [, , cellLat, cellLon, sst] of rows) {
+    for (const row of rows) {
+      const [cellLat, cellLon, sst] = row.slice(-3);
       if (sst == null) continue;
       const km = distanceKm(lat, lon, cellLat, cellLon);
       if (!best || km < best.km) best = { latitude: cellLat, longitude: cellLon, km, temperature: sst };
     }
     const reach = degrees * 111 * Math.max(0.2, Math.cos((lat * Math.PI) / 180));
     if (best && (best.km <= reach || i === SEA_SEARCH_DEGREES.length - 1)) {
+      seaCellSources.set(`${best.latitude},${best.longitude}`, source);
       return {
         found: true,
         date,
+        source: source.name,
         latitude: best.latitude,
         longitude: best.longitude,
         distanceKm: Math.round(best.km),
@@ -568,11 +612,12 @@ async function computeNearestSea(lat, lon) {
   return { found: false, date };
 }
 
-// Cached per ~25 km square and day; failed lookups are not cached
-function nearestSea(lat, lon) {
-  const key = `${Math.round(lat * 4) / 4},${Math.round(lon * 4) / 4},${latestSeaDay?.date}`;
+// Cached per source, ~25 km square and day; failed lookups are not cached
+async function nearestSea(source, lat, lon) {
+  const date = await latestSeaDate(source);
+  const key = `${source.name},${Math.round(lat * 4) / 4},${Math.round(lon * 4) / 4},${date}`;
   if (!seaCache.has(key)) {
-    const promise = computeNearestSea(lat, lon);
+    const promise = computeNearestSea(source, date, lat, lon);
     seaCache.set(key, promise);
     promise.catch(() => seaCache.delete(key));
   }
@@ -582,7 +627,7 @@ function nearestSea(lat, lon) {
 // Normal sea temperature for one grid cell: the mean over 1991–2020 within +/- 7 days of the date, and its
 // usual spread. The spread is the year-to-year variation for each day of the window (not the seasonal change
 // across the window), so spring and autumn don't get an inflated "usual range".
-async function computeSeaNormal(lat, lon, month, day) {
+async function computeSeaNormal(source, lat, lon, month, day) {
   const years = Array.from({ length: NORMAL_LAST_YEAR - NORMAL_FIRST_YEAR + 1 }, (_, i) => NORMAL_FIRST_YEAR + i);
   const windowLength = 2 * NORMAL_WINDOW_DAYS + 1;
   const perDay = Array.from({ length: windowLength }, () => ({ sum: 0, squares: 0, count: 0 }));
@@ -590,17 +635,20 @@ async function computeSeaNormal(lat, lon, month, day) {
   let next = 0;
 
   async function worker() {
-    while (next < years.length) {
+    while (next < years.length && !source.down) {
       const year = years[next++];
       try {
         const start = Date.UTC(year, month - 1, day - NORMAL_WINDOW_DAYS);
         const end = Date.UTC(year, month - 1, day + NORMAL_WINDOW_DAYS);
         const rows = await fetchErddap(
-          SST_FINAL,
-          `sst[(${isoDate(start)}T12:00:00Z):1:(${isoDate(end)}T12:00:00Z)][(0.0):1:(0.0)][(${lat}):1:(${lat})][(${lon}):1:(${lon})]`,
+          source,
+          source.history,
+          `${source.variable}[(${isoDate(start)}T12:00:00Z):1:(${isoDate(end)}T12:00:00Z)]${source.depth}[(${lat}):1:(${lat})][(${lon}):1:(${lon})]`,
         );
         let used = false;
-        for (const [time, , , , sst] of rows) {
+        for (const row of rows) {
+          const time = row[0];
+          const sst = row.at(-1);
           if (sst == null) continue;
           const bucket = perDay[Math.round((Date.parse(time) - start - 12 * 3600 * 1000) / DAY_MS)];
           if (!bucket) continue;
@@ -629,10 +677,10 @@ async function computeSeaNormal(lat, lon, month, day) {
   };
 }
 
-function seaNormal(lat, lon, month, day) {
-  const key = `${lat},${lon},${month}-${day}`;
+function seaNormal(source, lat, lon, month, day) {
+  const key = `${source.name},${lat},${lon},${month}-${day}`;
   if (!seaNormalsCache.has(key)) {
-    const promise = computeSeaNormal(lat, lon, month, day);
+    const promise = computeSeaNormal(source, lat, lon, month, day);
     seaNormalsCache.set(key, promise);
     promise.catch(() => seaNormalsCache.delete(key));
   }
@@ -704,8 +752,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { error: "Provide a valid lat and lon." });
     }
     try {
-      await latestSeaDate(); // so the cache key knows the day
-      return sendJson(res, 200, await nearestSea(lat, lon));
+      return sendJson(res, 200, await fromSeaSources((source) => nearestSea(source, lat, lon)));
     } catch (error) {
       console.error(error.message);
       return sendJson(res, 502, { error: "Could not find the nearest sea." });
@@ -723,7 +770,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { error: "Provide a valid lat, lon, month and day." });
     }
     try {
-      return sendJson(res, 200, await seaNormal(lat, lon, month, day));
+      // From the data the cell was found in; after a restart of the server, which forgets that, from either
+      const found = seaCellSources.get(`${lat},${lon}`);
+      return sendJson(res, 200, await fromSeaSources((source) => seaNormal(source, lat, lon, month, day), found ? [found] : SEA_SOURCES));
     } catch (error) {
       console.error(error.message);
       return sendJson(res, 502, { error: "Could not compute the normal sea temperature." });
@@ -800,6 +849,9 @@ server.listen(PORT, () => {
   } catch (error) {
     console.error(`Could not load the coastline: ${error.message}`);
   }
+  // Finds out now whether the first source of the sea temperature answers: if it does not, the first visitor is spared
+  // the wait for it
+  latestSeaDate(SEA_SOURCES[0]).catch(() => {});
   // The list of places with unusual weather is worked out now, in the background, not when the first visitor asks for it:
   // the study sends its listeners to that list after a minute and a half. When there are no normals for today's date yet it
   // takes a few minutes, once; after that the normals for the days ahead are made before they are needed (see above).
